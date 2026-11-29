@@ -16,9 +16,9 @@ export const metadata: Metadata = {
   title: "IDCBank-Integration Portal",
   description: "IDCBank-Integration Portal",
   icons: {
-    icon: [{ url: "/icon.png", type: "image/png" }],
-    shortcut: [{ url: "/icon.png", type: "image/png" }],
-    apple: [{ url: "/icon.png", type: "image/png" }],
+    icon: [{ url: "/infratel.png", type: "image/png" }],
+    shortcut: [{ url: "/infratel.png", type: "image/png" }],
+    apple: [{ url: "/infratel.png", type: "image/png" }],
   },
 };
 

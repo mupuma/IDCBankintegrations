@@ -59,7 +59,7 @@ export default function ApprovalWorkflowsPage() {
     }
   }
 
-  return <section className="max-w-4xl space-y-5">
+  return <section className="w-full min-w-0 space-y-5">
     <h1 className="text-2xl font-semibold">Approval Workflows</h1>
     <p className="text-sm text-slate-600">A source-account rule takes precedence over its bank rule, followed by the default workflow. Payments require a matching workflow.</p>
     <div className="flex flex-wrap gap-2">
@@ -67,7 +67,7 @@ export default function ApprovalWorkflowsPage() {
       {workflows.map(workflow => <button type="button" className={button} key={workflow.version}
         onClick={() => { setForm({ ...workflow, dispatchSchedule: workflow.dispatchSchedule ?? DEFAULT_DISPATCH_SCHEDULE }); setEditing(true); }}>{workflow.name} ({workflow.sourceBank || workflow.bankCode || 'Default'})</button>)}
     </div>
-    <form className="space-y-4 rounded-xl border bg-white p-5" onSubmit={save}>
+    <form className="space-y-5 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6" onSubmit={save}>
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="text-sm">Workflow name
           <input className={input} required maxLength={100} value={form.name}
@@ -86,54 +86,58 @@ export default function ApprovalWorkflowsPage() {
             onChange={event => setForm(current => ({ ...current, sourceBank: event.target.value }))} />
         </label>
       </div>
-      <fieldset className="space-y-3 rounded-lg border border-slate-200 p-4">
-        <legend className="px-2 font-semibold">Bank dispatch schedule</legend>
-        <label className="block text-sm">After final approval
-          <select className={input} value={form.dispatchSchedule.mode} onChange={event => {
-            const mode = event.target.value as DispatchSchedule['mode'];
-            setForm(current => ({ ...current, dispatchSchedule: { ...current.dispatchSchedule, mode } }));
-          }}>
-            <option value="when_open">Send today on a working day</option>
-            <option value="next_working_day">Always wait until the next working day</option>
-          </select>
-        </label>
-        <p className="text-sm text-slate-600">Select the days this bank accepts payments. Days use Lusaka time.</p>
-        <div className="flex flex-wrap gap-2">
-          {[1, 2, 3, 4, 5, 6, 0].map(day => <label key={day} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm">
-            <input type="checkbox" checked={form.dispatchSchedule.days.includes(day)} onChange={event => {
-              const enabled = event.target.checked;
-              setForm(current => {
-                const days = current.dispatchSchedule.days.filter(value => value !== day);
-                return { ...current, dispatchSchedule: { ...current.dispatchSchedule, days: enabled ? [...days, day] : days } };
-              });
-            }} />
-            {BANK_WEEKDAYS[day]}
-          </label>)}
-        </div>
-      </fieldset>
-      {form.stages.map((stage, index) => <fieldset className="space-y-3 rounded-lg border border-slate-200 p-4" key={index}>
-        <legend className="px-2 font-semibold">Stage {index + 1}</legend>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="text-sm">Stage name
-            <input className={input} value={stage.name} required maxLength={100}
-              onChange={event => setStage(index, { name: event.target.value })} />
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <fieldset className="min-w-0 space-y-3 rounded-lg border border-slate-200 p-4">
+          <legend className="px-2 font-semibold">Bank dispatch schedule</legend>
+          <label className="block text-sm">After final approval
+            <select className={input} value={form.dispatchSchedule.mode} onChange={event => {
+              const mode = event.target.value as DispatchSchedule['mode'];
+              setForm(current => ({ ...current, dispatchSchedule: { ...current.dispatchSchedule, mode } }));
+            }}>
+              <option value="when_open">Send today on a working day</option>
+              <option value="next_working_day">Always wait until the next working day</option>
+            </select>
           </label>
-          <label className="text-sm">Approvals required
-            <input className={input} type="number" min={1} max={Math.max(1, stage.approverIds.length)} required
-              value={stage.required} onChange={event => setStage(index, { required: Number(event.target.value) })} />
-          </label>
+          <p className="text-sm text-slate-600">Select the days this bank accepts payments. Days use Lusaka time.</p>
+          <div className="flex flex-wrap gap-2">
+            {[1, 2, 3, 4, 5, 6, 0].map(day => <label key={day} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm">
+              <input type="checkbox" checked={form.dispatchSchedule.days.includes(day)} onChange={event => {
+                const enabled = event.target.checked;
+                setForm(current => {
+                  const days = current.dispatchSchedule.days.filter(value => value !== day);
+                  return { ...current, dispatchSchedule: { ...current.dispatchSchedule, days: enabled ? [...days, day] : days } };
+                });
+              }} />
+              {BANK_WEEKDAYS[day]}
+            </label>)}
+          </div>
+        </fieldset>
+        <div className="min-w-0 space-y-4">
+          {form.stages.map((stage, index) => <fieldset className="min-w-0 space-y-3 rounded-lg border border-slate-200 p-4" key={index}>
+            <legend className="px-2 font-semibold">Stage {index + 1}</legend>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-sm">Stage name
+                <input className={input} value={stage.name} required maxLength={100}
+                  onChange={event => setStage(index, { name: event.target.value })} />
+              </label>
+              <label className="text-sm">Approvals required
+                <input className={input} type="number" min={1} max={Math.max(1, stage.approverIds.length)} required
+                  value={stage.required} onChange={event => setStage(index, { required: Number(event.target.value) })} />
+              </label>
+            </div>
+            <label className="block text-sm">Eligible users
+              <select className={input} multiple size={Math.min(6, Math.max(2, users.length))} required
+                value={stage.approverIds.map(String)}
+                onChange={event => setStage(index, { approverIds: Array.from(event.target.selectedOptions, option => Number(option.value)) })}>
+                {users.map(user => <option key={user.id} value={user.id} disabled={!user.hasEmail}>{user.username}{!user.hasEmail && " (email required)"}</option>)}
+              </select>
+            </label>
+            <button type="button" className={button} disabled={form.stages.length === 1}
+              onClick={() => setForm(current => ({ ...current, stages: current.stages.filter((_, i) => i !== index) }))}>Remove stage</button>
+          </fieldset>)}
         </div>
-        <label className="block text-sm">Eligible users
-          <select className={input} multiple size={Math.min(6, Math.max(2, users.length))} required
-            value={stage.approverIds.map(String)}
-            onChange={event => setStage(index, { approverIds: Array.from(event.target.selectedOptions, option => Number(option.value)) })}>
-            {users.map(user => <option key={user.id} value={user.id} disabled={!user.hasEmail}>{user.username}{!user.hasEmail && " (email required)"}</option>)}
-          </select>
-        </label>
-        <button type="button" className={button} disabled={form.stages.length === 1}
-          onClick={() => setForm(current => ({ ...current, stages: current.stages.filter((_, i) => i !== index) }))}>Remove stage</button>
-      </fieldset>)}
-      <div className="flex gap-3">
+      </div>
+      <div className="flex flex-wrap justify-end gap-3 border-t border-slate-200 pt-4">
         <button type="button" className={button} disabled={form.stages.length >= 20}
           onClick={() => setForm(current => ({ ...current, stages: [...current.stages, blankStage()] }))}>Add stage</button>
         <button type="submit" className="rounded-lg bg-slate-900 px-4 py-2 text-white disabled:opacity-50" disabled={busy}>Save workflow</button>
