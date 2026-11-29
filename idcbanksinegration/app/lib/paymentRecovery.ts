@@ -13,7 +13,7 @@ import { recoveryActions, correctedPayment, paymentDetailChanges, type RecoveryA
 import { sourceProfile } from './zicb/config';
 import { buildBatch, channelFor } from '../../../shared/zicb-h2h';
 
-import { APPROVAL_REJECTED, AWAITING_APPROVAL, preparePaymentApproval } from './paymentApprovals';
+import { APPROVAL_REJECTED, APPROVAL_RETURNED, AWAITING_APPROVAL, preparePaymentApproval } from './paymentApprovals';
 
 export class RecoveryError extends Error { constructor(message: string, public status = 409) { super(message); } }
 const parse = (value?: string | null) => value ? JSON.parse(value) : {};
@@ -33,7 +33,7 @@ function evidenceOf(row: PaymentQueueRequest, h2h?: ZicbH2hPayment | null) {
   }
   const evidence = parse(row.responsePayload).recovery as RecoveryEvidence | undefined;
   if (row.bankCode === 'IZB') {
-    if ([AWAITING_APPROVAL, APPROVAL_REJECTED].includes(row.status)) throw new RecoveryError('Payment is held by the approval workflow');
+    if ([AWAITING_APPROVAL, APPROVAL_REJECTED, APPROVAL_RETURNED].includes(row.status)) throw new RecoveryError('Payment is held by the approval workflow');
     const response = parse(row.responsePayload);
     return { protocol: 'izb-bank-status-v1', confirmedRejected: response.protocol === 'izb-bank-status-v1'
       && ['failed', 'rejected'].includes(response.bankStatus) && Boolean(response.eventId) };

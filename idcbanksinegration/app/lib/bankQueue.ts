@@ -5,7 +5,7 @@ import { PaymentQueueRequest } from '@/app/models/internal/PaymentQueueRequest';
 import { terminalLog, terminalError } from '@/app/lib/terminalLog';
 import { processedAtWrite, processedAtIso } from './paymentProcessedAt';
 
-export type QueueStatus = 'awaiting_approval' | 'approval_rejected' | 'queued' | 'pulled' | 'processing' | 'success' | 'failed' | 'submitting' | 'accepted' | 'unknown' | 'paid' | 'rejected' | 'needs_review';
+export type QueueStatus = 'awaiting_approval' | 'approval_rejected' | 'approval_returned' | 'queued' | 'pulled' | 'processing' | 'success' | 'failed' | 'submitting' | 'accepted' | 'unknown' | 'paid' | 'rejected' | 'needs_review';
 
 export type PreviousPaymentAttempt = Pick<BankQueueItem, 'id' | 'status' | 'lastError' | 'processedAt' | 'updatedAt'>;
 

@@ -16,6 +16,23 @@ interface AuditLogRow {
   createdAt: string;
 }
 
+function AuditDetails({ value }: { value: unknown }) {
+  if (Array.isArray(value)) return value.length ? (
+    <ul className="list-inside list-disc space-y-1">
+      {value.map((entry, index) => <li key={index}><AuditDetails value={entry} /></li>)}
+    </ul>
+  ) : <span>None</span>;
+  if (value && typeof value === 'object') return (
+    <dl className="space-y-2">
+      {Object.entries(value).map(([key, entry]) => <div key={key}>
+        <dt className="font-semibold">{key.replace(/([a-z])([A-Z])/g, '$1 $2').replaceAll('_', ' ')}</dt>
+        <dd className="mt-0.5 break-words"><AuditDetails value={entry} /></dd>
+      </div>)}
+    </dl>
+  );
+  return <span>{value === null || value === undefined || value === '' ? '?' : typeof value === 'boolean' ? value ? 'Yes' : 'No' : String(value)}</span>;
+}
+
 const ACTION_LABELS: Record<string, string> = {
   LOGIN: 'Login',
   LOGIN_FAILED: 'Login failed',
@@ -25,6 +42,8 @@ const ACTION_LABELS: Record<string, string> = {
   PAYMENT_APPROVAL_REQUESTED: 'Payment submitted for approval',
   PAYMENT_APPROVED: 'Payment approved',
   PAYMENT_APPROVAL_REJECTED: 'Payment approval rejected',
+  PAYMENT_APPROVAL_RETURNED: 'Payment returned for correction',
+  PAYMENT_APPROVAL_RESUBMITTED: 'Payment resubmitted for approval',
   PAYMENT_DETAILS_UPDATED: 'Failed payment details corrected',
   PAYMENT_CORRECTED_ATTEMPT: 'Corrected payment attempt submitted',
   BANK_DETAILS_CREATED: 'Bank details created',
@@ -184,9 +203,9 @@ export default function AuditLogsPage() {
                     <td className="max-w-md px-4 py-3 text-slate-700">
                       <div>{log.summary}</div>
                       {expandedId === log.id && log.details ? (
-                        <pre className="mt-2 overflow-x-auto rounded-lg bg-slate-50 p-2 text-xs text-slate-600 ring-1 ring-slate-200">
-                          {JSON.stringify(log.details, null, 2)}
-                        </pre>
+                        <div className="mt-2 rounded-lg bg-slate-50 p-3 text-xs text-slate-700 ring-1 ring-slate-200">
+                          <AuditDetails value={log.details} />
+                        </div>
                       ) : null}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-slate-500">

@@ -21,23 +21,25 @@ function fixture(stages, bankCode = 'ZICB', configured = true) {
     },
     '../models/internal/AuditLog': { AuditLog: { create: async values => audits.push(values) } },
     '../models/internal/PaymentQueueRequest': { PaymentQueueRequest: { findOne: async () => row } },
+    './permissions': load('idcbanksinegration/app/lib/permissions.ts'),
     '../models/internal/User': { User: { findAll: async () => [1, 2, 3, 4].map(id => ({ id })) } },
     '../models/internal/ZicbH2hPayment': { ZicbH2hPayment: { findByPk: async () => ledger } },
   });
   return {
     ...approvals, row, ledger, audits,
     prepare: async () => Object.assign(row, await approvals.preparePaymentApproval(bankCode, null, 1)),
-    decide: (stage, id, action = 'approve', version = 'VERSION') => approvals.decidePayment(
-      'Q1', version, stage, action, 'Reviewed', { id, username: 'user' + id },
+    decide: (stage, id, action = 'approve', version = 'VERSION', role = 'APPROVER') => approvals.decidePayment(
+      'Q1', version, stage, action, 'Reviewed', { id, role, username: 'user' + id },
     ),
   };
 }
 const stage = (name, approverIds, required = 1) => ({ name, approverIds, required });
 
 test('ZICB waits for all stages and distinct approvers, and bars the creator at every multi-stage step', async () => {
-  const f = fixture([stage('Finance', [1, 2, 3], 2), stage('Treasury', [1, 4])]);
+  const f = fixture([stage('Finance', [2, 3], 2), stage('Treasury', [4])]);
   await f.prepare();
   await assert.rejects(f.decide(0, 1), { status: 403 });
+  await assert.rejects(f.decide(0, 2, 'approve', 'VERSION', 'OPERATOR'), { status: 403 });
   await assert.rejects(f.decide(1, 4), { status: 409 });
   await assert.rejects(f.decide(0, 2, 'approve', 'STALE'), { status: 409 });
   const attempts = await Promise.allSettled([f.decide(0, 2), f.decide(0, 2)]);
@@ -54,10 +56,15 @@ test('ZICB waits for all stages and distinct approvers, and bars the creator at 
   assert.equal(f.audits.length, 3);
 });
 
-test('a listed creator may approve a single-stage payment', async () => {
-  const f = fixture([stage('Finance', [1])], 'IZB');
-  await f.prepare();
-  await f.decide(0, 1);
+test('an assigned approver cannot initiate, and an existing creator cannot decide even at one stage', async () => {
+  const f = fixture([stage('Finance', [1, 2])], 'IZB');
+  await assert.rejects(f.prepare(), { status: 403 });
+  f.row.approvalSnapshot = JSON.stringify({
+    creatorId: 1, stage: 0, decisions: [],
+    workflow: { version: 'VERSION', stages: [stage('Finance', [1, 2])] },
+  });
+  await assert.rejects(f.decide(0, 1), { status: 403 });
+  await f.decide(0, 2);
   assert.equal(f.row.status, 'queued');
 });
 
@@ -71,8 +78,19 @@ test('rejection is terminal and leaves the ledger unscheduled', async () => {
   await assert.rejects(f.decide(0, 2), { status: 409 });
 });
 
+test('returning a ZICB payment records the note and leaves the ledger unscheduled', async () => {
+  const f = fixture([stage('Finance', [2])]);
+  await f.prepare();
+  await f.decide(0, 2, 'return');
+  assert.equal(f.row.status, 'approval_returned');
+  assert.equal(f.ledger.state, 'approval_returned');
+  assert.equal(f.ledger.nextRun, null);
+  assert.equal(JSON.parse(f.row.approvalSnapshot).decisions[0].reason, 'Reviewed');
+  await assert.rejects(f.decide(0, 2), { status: 409 });
+});
+
 test('missing workflows or stages without enough eligible approvers block submission', async () => {
   await assert.rejects(fixture([], 'IZB', false).prepare(), /configure an approval workflow/);
-  await assert.rejects(fixture([stage('Finance', [1]), stage('Treasury', [2])]).prepare(), /eligible active approvers/);
+  await assert.rejects(fixture([stage('Finance', [5]), stage('Treasury', [2])]).prepare(), /needs more active/);
 });
 

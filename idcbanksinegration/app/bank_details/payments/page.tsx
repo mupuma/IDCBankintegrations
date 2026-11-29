@@ -23,7 +23,7 @@ const BANK_TRANSACTION_TYPES: Record<BankCode, PaymentsResponse['transactionType
   ZICB: ['RTGS', 'DDACCT', 'INT'],
 };
 const BANKS_WITH_BULK_UPLOAD = new Set<BankCode>();
-const ACTIVE_POST_STATUSES = new Set(['awaiting_approval', 'approval_rejected', 'queued', 'processing', 'success', 'pulled', 'submitting', 'accepted', 'unknown', 'paid', 'rejected', 'needs_review']);
+const ACTIVE_POST_STATUSES = new Set(['awaiting_approval', 'approval_rejected', 'approval_returned', 'queued', 'processing', 'success', 'pulled', 'submitting', 'accepted', 'unknown', 'paid', 'rejected', 'needs_review']);
 const BANK_PROCESSED_STATUSES = new Set(['success', 'paid']);
 const preventsPosting = (status: string, bank: string) => ACTIVE_POST_STATUSES.has(status) || bank === 'ZICB';
 const IZB_DDACC_LIMIT = 500000;
