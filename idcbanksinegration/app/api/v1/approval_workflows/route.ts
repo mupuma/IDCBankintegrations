@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { BANK_CODES } from '@/app/lib/banks';
 import { ApprovalError, readWorkflow, saveWorkflow, type ApprovalStage } from '@/app/lib/paymentApprovals';
+import { DEFAULT_DISPATCH_SCHEDULE, validDispatchSchedule } from '@/app/lib/paymentDispatchSchedule';
 import { Op } from 'sequelize';
 import { APPROVAL_ROLES, PERMISSIONS } from '@/app/lib/permissions';
 import { isAuthError, requirePermission } from '@/app/lib/rbac';
@@ -12,9 +13,9 @@ export async function GET(request: NextRequest) {
   if (isAuthError(admin)) return admin;
   const [workflows, users] = await Promise.all([
     ApprovalWorkflow.findAll({ order: [['scope', 'ASC']] }),
-    User.findAll({ attributes: ['id', 'username'], where: { isActive: true, role: { [Op.in]: APPROVAL_ROLES } }, order: [['username', 'ASC']] }),
+    User.findAll({ attributes: ['id', 'username', 'email'], where: { isActive: true, role: { [Op.in]: APPROVAL_ROLES } }, order: [['username', 'ASC']] }),
   ]);
-  return NextResponse.json({ workflows: workflows.map(readWorkflow), users, banks: BANK_CODES });
+  return NextResponse.json({ workflows: workflows.map(readWorkflow), users: users.map(user => ({ id: user.id, username: user.username, hasEmail: Boolean(user.email?.trim()) })), banks: BANK_CODES });
 }
 
 export async function POST(request: NextRequest) {
@@ -28,6 +29,11 @@ export async function POST(request: NextRequest) {
     || (sourceBank && !bankCode) || sourceBank.length > 100 || !Array.isArray(input?.stages)
     || input.stages.length < 1 || input.stages.length > 20) {
     return NextResponse.json({ error: 'Enter a workflow name, valid scope and 1 to 20 stages.' }, { status: 400 });
+  }
+
+  const dispatchSchedule = input?.dispatchSchedule ?? DEFAULT_DISPATCH_SCHEDULE;
+  if (!validDispatchSchedule(dispatchSchedule)) {
+    return NextResponse.json({ error: 'Choose a dispatch rule and at least one working day.' }, { status: 400 });
   }
 
   const stages: ApprovalStage[] = [];
@@ -44,7 +50,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const workflow = await saveWorkflow({ name, bankCode, sourceBank, stages }, admin);
+    const workflow = await saveWorkflow({ name, bankCode, sourceBank, stages, dispatchSchedule }, admin);
     return NextResponse.json({ workflow }, { status: 201 });
   } catch (error) {
     if (error instanceof ApprovalError) return NextResponse.json({ error: error.message }, { status: error.status });

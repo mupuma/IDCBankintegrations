@@ -21,6 +21,7 @@ interface ApprovalItem {
   bankCode: string;
   sourceBank?: string;
   status: string;
+  dispatchNotBefore?: string | null;
   payment: Payment;
   approval: ApprovalSnapshot | null;
   canDecide: boolean;
@@ -149,12 +150,13 @@ function ApprovalCard({ item, submit, busy }: {
   const currency = display(item.payment.currency ?? item.payment.currencyCode ?? batch?.currency);
   const lines = paymentLines(item);
 
+  const scheduled = item.status === 'queued' && item.dispatchNotBefore && Date.parse(item.dispatchNotBefore) > Date.now();
   const action = confirmation?.action;
   const releasesPayment = !!approval && active && approval.stage === approval.workflow.stages.length - 1
     && count + 1 >= active.required;
   const confirmationText = {
     approve: { title: 'Approve this payment?', button: 'Confirm approval', description: releasesPayment
-      ? 'This decision completes approval and releases the payment to the bank queue.'
+      ? 'This decision completes approval. The payment will be sent according to its bank dispatch schedule.'
       : 'This decision records your approval. The payment is released only after all required approvals are complete.' },
     return: { title: 'Return this payment for correction?', button: 'Confirm return',
       description: 'The current approval stops. A Payment Operator can review your note, make corrections and resubmit.' },
@@ -191,9 +193,10 @@ function ApprovalCard({ item, submit, busy }: {
       </div>
       <div className="sm:text-right">
         {Number.isFinite(amount) && <p className="font-semibold tabular-nums text-slate-900">{currency} {money.format(amount)}</p>}
-        <p className="text-sm text-slate-600">{statuses[item.status] ?? item.status.replaceAll('_', ' ')}{approval?.supersededBy && ' · Resubmitted'}</p>
+        <p className="text-sm text-slate-600">{scheduled ? 'Scheduled for bank dispatch' : statuses[item.status] ?? item.status.replaceAll('_', ' ')}{approval?.supersededBy && ' · Resubmitted'}</p>
       </div>
     </div>
+    {scheduled && <p className="text-sm text-slate-600">Eligible from {timestamp.format(new Date(item.dispatchNotBefore!))} (Lusaka time)</p>}
     {active && item.status === 'awaiting_approval' && approval && <p className="border-l-2 border-blue-500 pl-3 text-sm text-slate-700">
       {approval.workflow.name} · Stage {approval.stage + 1} of {approval.workflow.stages.length} · {active.name} · {count} of {active.required} approved
     </p>}
@@ -369,7 +372,11 @@ export default function PaymentApprovalsPage() {
         resubmit: 'Payment resubmitted for approval at stage one.',
         return: 'Payment returned for correction.',
         reject: 'Payment rejected.',
-        approve: data.status === 'queued' ? 'Final approval recorded. Payment released to the bank queue.' : 'Approval recorded.',
+        approve: data.status === 'queued'
+          ? data.dispatchNotBefore && Date.parse(data.dispatchNotBefore) > Date.now()
+            ? 'Final approval recorded. Bank dispatch scheduled for ' + timestamp.format(new Date(data.dispatchNotBefore)) + ' (Lusaka time).'
+            : 'Final approval recorded. Payment released to the bank queue.'
+          : 'Approval recorded.',
       };
       setMessage(messages[String(fields.action)]);
       await load();

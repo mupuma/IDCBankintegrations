@@ -29,10 +29,9 @@ function paymentDate(value: unknown) {
   return isNaN(date.getTime()) ? null : date;
 }
 
-function isWithinDateRange(value: unknown, fromDate: Date | null, toDate: Date | null) {
+function isWithinDateRange(date: Date | null, fromDate: Date | null, toDate: Date | null) {
   if (!fromDate && !toDate) return true;
 
-  const date = paymentDate(value);
   if (!date) return false;
 
   if (fromDate && date < fromDate) return false;
@@ -44,6 +43,9 @@ function isWithinDateRange(value: unknown, fromDate: Date | null, toDate: Date |
 
   return true;
 }
+
+import { bankDate } from '@/app/lib/paymentDispatchSchedule';
+import { dispatchEligibility } from '@/app/lib/paymentDispatchEligibility';
 
 export async function GET(request: NextRequest) {
   const sessionToken = request.cookies.get('session')?.value;
@@ -64,9 +66,11 @@ export async function GET(request: NextRequest) {
 
   await connectDatabase();
 
+  const now = new Date();
   const rows = await PaymentQueueRequest.findAll({
     where: {
       bankCode: 'IZB',
+      ...dispatchEligibility(now),
       status: {
         [Op.in]: ['queued', 'pulled'],
       },
@@ -77,7 +81,12 @@ export async function GET(request: NextRequest) {
   const items = rows
     .map((row) => {
       const payment = parsePaymentPayload(row.paymentPayload);
+      // Include scheduled items in today's bank pull if their Sage date has passed.
+      const originalDate = paymentDate(payment);
+      const dispatchDate = row.dispatchNotBefore ? new Date(bankDate(now)) : null;
+      const eligibleDate = dispatchDate && (!originalDate || dispatchDate > originalDate) ? dispatchDate : originalDate;
       return {
+        eligibleDate,
         id: row.id,
         queueId: row.queueId,
         paymentId: row.paymentId,
@@ -86,7 +95,8 @@ export async function GET(request: NextRequest) {
         payment,
       };
     })
-    .filter((item) => isWithinDateRange(item.payment, fromDate, toDate));
+    .filter((item) => isWithinDateRange(item.eligibleDate, fromDate, toDate))
+    .map(({ eligibleDate: _, ...item }) => item);
 
   if (markPulled && items.length > 0) {
     try {

@@ -69,6 +69,13 @@ bank. Multiple source codes may belong to one bank. See
 
 ## Payment approvals
 
+Set **Bank dispatch schedule** on each approval workflow. Select the bank's
+working weekdays and choose to send on the approval day if open or always wait
+for the next working day. Days are in Lusaka time. The default is Monday to
+Friday and same-day dispatch when open. New instructions use the schedule saved
+with their workflow version. Apply `sql/add_payment_dispatch_schedule.sql` before
+deploying with `DB_SYNC=false`.
+
 Apply `sql/add_payment_approvals.sql` on installations with `DB_SYNC=false`.
 Before submitting new payments, an administrator must save a matching workflow
 under **Approval Workflows**. A default workflow covers every bank without a more
@@ -160,3 +167,13 @@ The existing Docker Compose file is a separate two-agent setup; it does not yet
 describe an IZB deployment or load all per-agent example files. Use these native
 service instructions for the complete three-bank setup rather than treating that
 Compose file as a complete deployment recipe.
+
+
+### Approval notifications
+
+Set the public portal base URL with `PAYMENT_PORTAL_URL` for links in approval
+emails. Configure and test SMTP under **Email Settings** and add an email
+address to each assigned user's account. A stage with multiple eligible
+approvers emails them individually. An ordered workflow emails each stage as
+it opens. Notification delivery runs in the portal and retries SMTP failures.
+Apply `sql/add_approval_notifications.sql` before deployment with `DB_SYNC=false`.

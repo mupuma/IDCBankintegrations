@@ -29,7 +29,7 @@ export default function LoginPage() {
         return;
       }
 
-      window.location.assign("/bank_details");
+      window.location.assign(data.user?.role === "APPROVER" ? "/bank_details/payment_approvals" : "/bank_details");
     } catch {
       setError("Unable to login. Please try again.");
     } finally {

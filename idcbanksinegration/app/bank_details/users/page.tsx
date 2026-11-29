@@ -6,6 +6,7 @@ import { ROLES, ROLE_LABELS, type Role } from '@/app/lib/permissions';
 interface PortalUserRow {
   id: number;
   username: string;
+  email: string | null;
   role: Role;
   roleLabel: string;
   isActive: boolean;
@@ -21,6 +22,8 @@ export default function UsersPage() {
 
   const [showCreate, setShowCreate] = useState(false);
   const [newUsername, setNewUsername] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [editEmail, setEditEmail] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [newRole, setNewRole] = useState<Role>(ROLES.OPERATOR);
 
@@ -59,6 +62,7 @@ export default function UsersPage() {
       body: JSON.stringify({
         username: newUsername,
         password: newPassword,
+        email: newEmail,
         role: newRole,
       }),
     });
@@ -71,6 +75,7 @@ export default function UsersPage() {
 
     setMessage(`User ${newUsername} created.`);
     setNewUsername('');
+    setNewEmail('');
     setNewPassword('');
     setNewRole(ROLES.OPERATOR);
     setShowCreate(false);
@@ -81,7 +86,7 @@ export default function UsersPage() {
     setError(null);
     setMessage(null);
 
-    const body: Record<string, unknown> = { role: editRole, isActive: user.isActive };
+    const body: Record<string, unknown> = { role: editRole, isActive: user.isActive, email: editEmail };
     if (editPassword.trim()) body.password = editPassword;
 
     const response = await fetch(`/api/v1/users/${user.id}`, {
@@ -208,6 +213,11 @@ export default function UsersPage() {
               />
             </label>
             <label className="block text-sm">
+              <span className="mb-1 block font-medium text-slate-700">Email</span>
+              <input type="email" maxLength={254} required={newRole === ROLES.APPROVER} value={newEmail}
+                onChange={event => setNewEmail(event.target.value)} className="w-full rounded-lg border border-slate-200 px-3 py-2" />
+            </label>
+            <label className="block text-sm">
               <span className="mb-1 block font-medium text-slate-700">Password</span>
               <input
                 type="password"
@@ -246,6 +256,7 @@ export default function UsersPage() {
           <thead className="bg-slate-50">
             <tr>
               <th className="px-4 py-3 text-left font-semibold text-slate-600">Username</th>
+              <th className="px-4 py-3 text-left font-semibold text-slate-600">Email</th>
               <th className="px-4 py-3 text-left font-semibold text-slate-600">Role</th>
               <th className="px-4 py-3 text-left font-semibold text-slate-600">Status</th>
               <th className="px-4 py-3 text-right font-semibold text-slate-600">Actions</th>
@@ -254,13 +265,13 @@ export default function UsersPage() {
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
-                <td colSpan={4} className="px-4 py-8 text-center text-slate-500">
+                <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
                   Loading users…
                 </td>
               </tr>
             ) : users.length === 0 ? (
               <tr>
-                <td colSpan={4} className="px-4 py-8 text-center text-slate-500">
+                <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
                   No users found.
                 </td>
               </tr>
@@ -268,6 +279,7 @@ export default function UsersPage() {
               users.map((user) => (
                 <tr key={user.id} className="hover:bg-slate-50/80">
                   <td className="px-4 py-3 font-medium text-slate-900">{user.username}</td>
+                  <td className="px-4 py-3 text-slate-700">{user.email || "No email"}</td>
                   <td className="px-4 py-3">
                     {editingId === user.id ? (
                       <select
@@ -300,6 +312,9 @@ export default function UsersPage() {
                     <div className="flex flex-wrap justify-end gap-2">
                       {editingId === user.id ? (
                         <>
+                          <input type="email" aria-label="Email address" placeholder="Email address" maxLength={254}
+                            value={editEmail} onChange={event => setEditEmail(event.target.value)}
+                            className="rounded-lg border border-slate-200 px-2 py-1 text-xs" />
                           <input
                             type="password"
                             value={editPassword}
@@ -332,6 +347,7 @@ export default function UsersPage() {
                             onClick={() => {
                               setEditingId(user.id);
                               setEditRole(user.role);
+                              setEditEmail(user.email ?? '');
                               setEditPassword('');
                             }}
                             className="rounded-lg px-3 py-1 text-xs font-semibold text-blue-600 hover:bg-blue-50"

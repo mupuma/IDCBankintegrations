@@ -6,9 +6,11 @@ import { ZicbH2hPayment, ZicbH2hEvent, PaymentDispatchReservation, ZicbPrcnSeque
 import { buildBatch, channelFor, mergeOutcome, callbackErrors, type Batch, type Channel, type State, type Outcome } from '../../../../shared/zicb-h2h';
 import { sourceProfile, reconcileDelay } from './config';
 import { findExistingPaymentPost } from '../paymentPostGuard';
+import { currentDayMask, nextDispatchAt, bankDate } from '../paymentDispatchSchedule';
 import { processedAtWrite } from '../paymentProcessedAt';
 
 export type LedgerDocument = {
+  dispatchWeekdays?: number;
   outcomeRecordedAt?: string; outcomeRecordedStatus?: string;
   bankReport?: Outcome; bankCallback?: unknown;
   payment: any; batch: Batch; profileId: string; sourceBank: string; amountScale: number;
@@ -72,7 +74,7 @@ async function persist(row: ZicbH2hPayment, doc: LedgerDocument, transaction: Tr
   } as any, { where: { queueId: row.queueId }, transaction });
 }
 
-type QueueApproval = { status: string; approvalSnapshot: string };
+type QueueApproval = { status: string; approvalSnapshot: string; approvalMailNextAt?: Date };
 
 export async function enqueueH2h(payment: any, sourceBank: string, approval?: QueueApproval) {
   const status = approval?.status ?? 'queued';
@@ -132,7 +134,9 @@ export async function recoverH2hInstruction(queueId: string, action: 'check_stat
     doc.recoveryCheck = true;
     if (row.state === 'submitting') row.state = 'unknown';
   }
-  row.leaseToken = null; row.leaseUntil = null; row.nextRun = new Date();
+  row.leaseToken = null; row.leaseUntil = null;
+  row.nextRun = row.state === 'queued' && doc.dispatchWeekdays
+    ? nextDispatchAt(new Date(), doc.dispatchWeekdays) : new Date();
   await event(row, `operator_${action}`, {}, transaction);
   await persist(row, doc, transaction);
 }
@@ -196,6 +200,16 @@ export async function claimH2hWork() {
     }
     let action: 'submit' | 'reconcile' | 'accounting';
     if (row.state === 'queued') {
+      if (doc.dispatchWeekdays && !(doc.dispatchWeekdays & currentDayMask(now))) {
+        row.nextRun = nextDispatchAt(now, doc.dispatchWeekdays);
+        await row.save({ transaction });
+        return null;
+      }
+      if (doc.dispatchWeekdays && doc.submissionAttempts === 0 && row.channel !== 'INTERNAL') {
+        const valueDate = bankDate(now);
+        doc.batch.transactions = doc.batch.transactions.map(item =>
+          item.transaction_value_date && item.transaction_value_date < valueDate ? { ...item, transaction_value_date: valueDate } : item);
+      }
       action = 'submit'; row.state = 'submitting'; doc.submissionAttempts += 1;
       doc.notSent = false; doc.notSentReason = undefined;
       doc.submittedAt = now.toISOString();

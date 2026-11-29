@@ -4,12 +4,14 @@ import { connectDatabase } from '@/app/lib/db';
 import { logAuditEvent } from '@/app/lib/auditLog';
 import { PERMISSIONS, ROLES, ROLE_LABELS, normalizeRole } from '@/app/lib/permissions';
 import { isAuthError, requirePermission } from '@/app/lib/rbac';
+import { normalizeEmail } from '@/app/lib/loginSmtp';
 import { User } from '@/app/models/internal/User';
 
 function serializeUser(user: User) {
   return {
     id: user.id,
     username: user.username,
+    email: user.email,
     role: user.role,
     roleLabel: ROLE_LABELS[normalizeRole(user.role)],
     isActive: user.isActive !== false,
@@ -37,6 +39,10 @@ export async function POST(request: NextRequest) {
   const username = String(body?.username ?? '').trim();
   const password = String(body?.password ?? '');
   const role = normalizeRole(body?.role);
+  const email = normalizeEmail(body?.email);
+  if ((body?.email && !email) || (role === ROLES.APPROVER && !email)) {
+    return NextResponse.json({ error: 'Enter a valid email address.' }, { status: 400 });
+  }
 
   if (!username || !password) {
     return NextResponse.json(
@@ -58,6 +64,7 @@ export async function POST(request: NextRequest) {
 
   const user = await User.create({
     username,
+    email,
     password,
     role,
     isActive: true,

@@ -74,9 +74,12 @@ import { widenPortalVendorStorage } from './portalVendorSchema';
 import { BACKFILL_PAYMENT_PROCESSED_AT_SQL } from './paymentProcessedAt';
 import { ZicbH2hPayment, ZicbH2hEvent, PaymentDispatchReservation, ZicbPrcnSequence } from '../models/internal/ZicbH2hPayment';
 
+import { LoginSmtpSettings } from '../models/internal/LoginOtp';
+
 dotenv.config();
 
 const INTERNAL_MODELS = [
+  LoginSmtpSettings,
   ApprovalWorkflow,
   VendorBankDetail,
   PaymentRecoveryAction,

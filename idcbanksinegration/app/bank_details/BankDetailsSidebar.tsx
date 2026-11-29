@@ -64,6 +64,8 @@ const coreNavItems: NavItem[] = [
 ];
 
 const adminNavItems: NavItem[] = [
+  { name: 'Email Settings', href: '/bank_details/email_settings', permission: PERMISSIONS.USERS_MANAGE,
+    icon: <span aria-hidden="true">@</span> },
   { name: 'Approval Workflows', href: '/bank_details/approval_workflows', permission: PERMISSIONS.USERS_MANAGE,
     icon: <span aria-hidden="true">?</span> },
   {

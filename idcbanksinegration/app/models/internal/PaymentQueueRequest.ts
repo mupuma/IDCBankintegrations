@@ -16,6 +16,9 @@ interface PaymentQueueRequestAttributes {
   sourceBank?: string | null;
   paymentPayload: string;
   approvalSnapshot?: string | null;
+  approvalMailNextAt?: Date | null;
+  dispatchNotBefore?: Date | null;
+  dispatchWeekdays?: number | null;
   status: string;
   attempts: number;
   lastError?: string;
@@ -87,6 +90,15 @@ export class PaymentQueueRequest extends Model<PaymentQueueRequest, PaymentQueue
 
   @Column({ type: DataType.TEXT('long'), allowNull: true })
   declare approvalSnapshot: string | null;
+
+  @Column({ type: DataType.DATE(3), allowNull: true })
+  declare approvalMailNextAt: Date | null;
+
+  @Column({ type: DataType.DATE(3), allowNull: true })
+  declare dispatchNotBefore: Date | null;
+
+  @Column({ type: DataType.INTEGER, allowNull: true })
+  declare dispatchWeekdays: number | null;
 
   @Column({
     type: DataType.STRING(32),

@@ -4,12 +4,14 @@ import { connectDatabase } from '@/app/lib/db';
 import { logAuditEvent } from '@/app/lib/auditLog';
 import { PERMISSIONS, ROLES, ROLE_LABELS, normalizeRole } from '@/app/lib/permissions';
 import { isAuthError, requirePermission } from '@/app/lib/rbac';
+import { normalizeEmail } from '@/app/lib/loginSmtp';
 import { User } from '@/app/models/internal/User';
 
 function serializeUser(user: User) {
   return {
     id: user.id,
     username: user.username,
+    email: user.email,
     role: user.role,
     roleLabel: ROLE_LABELS[normalizeRole(user.role)],
     isActive: user.isActive !== false,
@@ -41,6 +43,16 @@ export async function PUT(
     }
     user.role = role;
     changes.role = role;
+  }
+
+  if (body?.email !== undefined) {
+    const email = normalizeEmail(body.email);
+    if (body.email && !email) return NextResponse.json({ error: 'Enter a valid email address.' }, { status: 400 });
+    user.email = email;
+    changes.emailUpdated = true;
+  }
+  if (user.role === ROLES.APPROVER && !user.email && body?.isActive !== false) {
+    return NextResponse.json({ error: 'A Payment Approver needs an email address.' }, { status: 400 });
   }
 
   if (body?.password !== undefined && String(body.password).length > 0) {
