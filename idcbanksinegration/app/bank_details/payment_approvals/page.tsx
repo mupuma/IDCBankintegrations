@@ -40,8 +40,21 @@ const labels: Record<string, string> = {
 const addressFields = ['plotNo', 'streetName', 'town'];
 const statuses: Record<string, string> = {
   awaiting_approval: 'Awaiting approval', approval_returned: 'Returned for correction',
-  approval_rejected: 'Rejected during approval', queued: 'Released to bank queue',
+  approval_rejected: 'Rejected during approval', queued: 'Queued for dispatch',
+  rejected: 'Dispatch rejected', failed: 'Processing failed', paid: 'Paid', success: 'Completed',
+  submitting: 'Submitting to bank', processing: 'Processing', accepted: 'Accepted by bank',
+  pulled: 'Retrieved by bank', needs_review: 'Needs review', unknown: 'Bank status unconfirmed',
 };
+function statusTone(status: string, scheduled: boolean) {
+  if (scheduled || ['queued', 'awaiting_approval', 'processing', 'submitting', 'pulled', 'accepted'].includes(status)) {
+    return 'bg-blue-50 text-blue-800 ring-blue-200';
+  }
+  if (['approved', 'paid', 'success'].includes(status)) return 'bg-emerald-50 text-emerald-800 ring-emerald-200';
+  if (['approval_rejected', 'rejected', 'failed'].includes(status)) return 'bg-rose-50 text-rose-800 ring-rose-200';
+  if (['approval_returned', 'needs_review', 'unknown'].includes(status)) return 'bg-amber-50 text-amber-900 ring-amber-200';
+  return 'bg-slate-100 text-slate-700 ring-slate-200';
+}
+
 const money = new Intl.NumberFormat('en-ZM', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const timestamp = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Johannesburg' });
 
@@ -129,10 +142,11 @@ function ResubmissionForm({ item, busy, onSubmit }: {
   </form>;
 }
 
-function ApprovalCard({ item, submit, busy }: {
+function ApprovalCard({ item, submit, busy, compact }: {
   item: ApprovalItem;
   submit: (fields: Record<string, unknown>) => Promise<void>;
   busy: boolean;
+  compact: boolean;
 }) {
   const [reason, setReason] = useState('');
   const [editing, setEditing] = useState(false);
@@ -150,7 +164,7 @@ function ApprovalCard({ item, submit, busy }: {
   const currency = display(item.payment.currency ?? item.payment.currencyCode ?? batch?.currency);
   const lines = paymentLines(item);
 
-  const scheduled = item.status === 'queued' && item.dispatchNotBefore && Date.parse(item.dispatchNotBefore) > Date.now();
+  const scheduled = item.status === 'queued' && !!item.dispatchNotBefore && Date.parse(item.dispatchNotBefore) > Date.now();
   const action = confirmation?.action;
   const releasesPayment = !!approval && active && approval.stage === approval.workflow.stages.length - 1
     && count + 1 >= active.required;
@@ -185,30 +199,41 @@ function ApprovalCard({ item, submit, busy }: {
     void submit(confirmation);
   }
 
-  return <article className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h2 className="text-lg font-semibold text-slate-900">{lines.length > 1 ? lines.length + ' payments' : display(item.payment.vendorName ?? item.payment.accountName) || item.paymentId}</h2>
-        <p className="mt-1 text-sm text-slate-600">{item.paymentId} · {item.bankCode}{item.sourceBank && ' · Source ' + item.sourceBank}</p>
+  return <article className="min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+    <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+      <div className="min-w-0">
+        <h2 className="break-words text-base font-semibold text-slate-900">{lines.length > 1 ? lines.length + ' payments' : display(item.payment.vendorName ?? item.payment.accountName) || item.paymentId}</h2>
+        <p className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-xs text-slate-600">
+          <span className="break-all font-mono tabular-nums text-slate-700">{item.paymentId}</span>
+          <span>{item.bankCode}</span>
+          {item.sourceBank && <span>Source {item.sourceBank}</span>}
+        </p>
       </div>
-      <div className="sm:text-right">
-        {Number.isFinite(amount) && <p className="font-semibold tabular-nums text-slate-900">{currency} {money.format(amount)}</p>}
-        <p className="text-sm text-slate-600">{scheduled ? 'Scheduled for bank dispatch' : statuses[item.status] ?? item.status.replaceAll('_', ' ')}{approval?.supersededBy && ' · Resubmitted'}</p>
+      <div className="flex min-w-0 flex-col items-start gap-1.5 sm:items-end">
+        {Number.isFinite(amount) && <p className="text-base font-semibold tabular-nums text-slate-900">{currency} {money.format(amount)}</p>}
+        <span className={'inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ' + statusTone(item.status, scheduled)}>
+          {scheduled ? 'Scheduled for dispatch' : statuses[item.status] ?? item.status.replaceAll('_', ' ')}
+        </span>
+        {scheduled && <p className="text-xs leading-5 text-slate-600">
+          Eligible {timestamp.format(new Date(item.dispatchNotBefore!))} (Lusaka)
+        </p>}
+        {approval?.supersededBy && <p className="text-xs font-medium text-slate-600">Resubmitted</p>}
       </div>
     </div>
-    {scheduled && <p className="text-sm text-slate-600">Eligible from {timestamp.format(new Date(item.dispatchNotBefore!))} (Lusaka time)</p>}
     {active && item.status === 'awaiting_approval' && approval && <p className="border-l-2 border-blue-500 pl-3 text-sm text-slate-700">
       {approval.workflow.name} · Stage {approval.stage + 1} of {approval.workflow.stages.length} · {active.name} · {count} of {active.required} approved
     </p>}
-    <details>
-      <summary className="cursor-pointer text-sm font-semibold">Payment details</summary>
+    <details className="rounded-lg border border-slate-200 px-3 py-2.5">
+      <summary className="cursor-pointer text-sm font-semibold text-slate-800">Payment details</summary>
       {lines.map(line => <div key={line.id} className="mt-3">
         {lines.length > 1 && <p className="text-sm font-semibold">{line.id} · {display(line.payment.vendorName ?? line.payment.accountName)} · {display(line.payment.currency ?? line.payment.currencyCode)} {display(line.payment.amount)}</p>}
         <PaymentDetails payment={line.payment} />
       </div>)}
     </details>
-    {decisions.length > 0 && <div className="border-t border-slate-200 pt-3">
-      <h3 className="text-sm font-semibold">Decision history</h3>
+    {decisions.length > 0 && <details open={!compact} className="rounded-lg border border-slate-200 px-3 py-2.5">
+      <summary className="cursor-pointer text-sm font-semibold text-slate-800">
+        Decision history <span className="ml-1 font-normal text-slate-600">({decisions.length})</span>
+      </summary>
       <ol className="mt-2 space-y-2 text-sm">
         {decisions.map((decision, i) => <li key={i} className="rounded-lg bg-slate-50 px-3 py-2">
           <span className="font-medium">{decision.action === 'approve' ? 'Approved' : decision.action === 'return' ? 'Returned for correction' : 'Rejected'}</span>
@@ -216,7 +241,7 @@ function ApprovalCard({ item, submit, busy }: {
           {decision.reason && <p className="mt-1 whitespace-pre-wrap text-slate-700">{decision.reason}</p>}
         </li>)}
       </ol>
-    </div>}
+    </details>}
     {item.canDecide && <div className="space-y-3 border-t border-slate-200 pt-3">
       <label className="block text-sm font-medium">Decision note (required to return or reject)
         <textarea className={field} rows={2} maxLength={500} value={reason} onChange={event => setReason(event.target.value)} />
@@ -387,7 +412,7 @@ export default function PaymentApprovalsPage() {
     }
   }
 
-  return <section className="max-w-6xl space-y-5">
+  return <section className="w-full min-w-0 space-y-5">
     <h1 className="text-2xl font-semibold text-slate-900">Payment Approvals</h1>
     <nav aria-label="Approval views" className="flex flex-wrap gap-2">
       {(Object.keys(views) as View[]).map(key => <button key={key} className={key === view ? primary : button}
@@ -403,7 +428,10 @@ export default function PaymentApprovalsPage() {
     ) : items.length === 0 ? (
       <EmptyApprovals view={view} page={page} onNavigate={navigate} />
     ) : (
-      items.map(item => <ApprovalCard key={item.queueId + ':' + item.approval?.stage} item={item} busy={busy} submit={fields => submit(item, fields)} />)
+      <div className={view === 'history' ? 'grid items-start gap-4 xl:grid-cols-2' : 'grid gap-4'}>
+        {items.map(item => <ApprovalCard key={item.queueId + ':' + item.approval?.stage} item={item}
+          busy={busy} compact={view === 'history'} submit={fields => submit(item, fields)} />)}
+      </div>
     )}
     {!loading && !loadError && items.length > 0 && (page > 1 || total > 25) && (
       <div className="flex items-center gap-3">
