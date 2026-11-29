@@ -173,7 +173,7 @@ function BankViewModal({ open, onClose, data }: { open: boolean; onClose: () => 
       <DisplayCard title="Banking & SWIFT Details" accentColor="emerald">
         <DataField label="Bank ID" value={data.bankid} />
         <DataField label="Sort Code" value={data.sortcde} isMono />
-        <DataField label="Branch Location" value={data.brnch} />
+        <DataField label="Bank Code" value={data.brnch} />
         <DataField label="SWIFT Code" value={data.swiftcde} isMono />
         <DataField label="Taxpayer identification number (TPIN)" value={data.tpin} isMono />
         <DataField label="SWIFT payment purpose code" value={data.purposeCode} isMono />
@@ -415,8 +415,11 @@ function BankFormModal({ open, onClose, onSubmit, initialData, vendorOptions }: 
             <input type="text" className={`${formInputStyle} font-mono`} placeholder="e.g. 20-00-00" value={formData.sortcde} onChange={handleChange('sortcde')} />
           </div>
           <div>
-            <label className={labelStyle}>Branch</label>
-            <input type="text" className={formInputStyle} placeholder="e.g. Main Street Branch" value={formData.brnch} onChange={handleChange('brnch')} />
+            <label htmlFor="vendor-bank-code" className={labelStyle}>Bank Code</label>
+            <input id="vendor-bank-code" type="text" inputMode="numeric" pattern="[0-9]+"
+              aria-describedby="vendor-bank-code-help" className={formInputStyle} placeholder="e.g. 00123"
+              value={formData.brnch} onChange={handleChange('brnch')} />
+            <p id="vendor-bank-code-help" className="mt-1 text-xs text-slate-500">Digits only. Leading zeros are preserved.</p>
           </div>
           <div>
             <label className={labelStyle}>SWIFT Code</label>
@@ -727,7 +730,7 @@ export default function BankManagementPage() {
             </span>
             <input
               type="text"
-              placeholder="Search by account names, bank identifiers, locations..."
+              placeholder="Search by account names, bank identifiers, bank codes..."
               className="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-200 focus:border-blue-500 rounded-xl focus:ring-2 focus:ring-blue-500/20 outline-none transition-all placeholder:text-slate-400 font-medium"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
@@ -770,7 +773,7 @@ export default function BankManagementPage() {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200/60">
-                {['Vendor', 'Account Identity Data', 'Banking Infrastructure', 'Branch Location', 'Contact Details', ''].map((head, index) => (
+                {['Vendor', 'Account Identity Data', 'Banking Infrastructure', 'Bank Code', 'Address', 'Contact Details', ''].map((head, index) => (
                   <th key={index} className="px-6 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
                     {head}
                   </th>
@@ -780,14 +783,14 @@ export default function BankManagementPage() {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="px-6 py-20 text-center">
+                  <td colSpan={7} className="px-6 py-20 text-center">
                     <div className="inline-block animate-spin rounded-full h-7 w-7 border-3 border-blue-600 border-t-transparent" />
                     <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-3">Fetching Ledger Matrix...</p>
                   </td>
                 </tr>
               ) : banks.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-6 py-16 text-center text-sm font-semibold text-slate-400">
+                  <td colSpan={7} className="px-6 py-16 text-center text-sm font-semibold text-slate-400">
                     {loadError ? <span role="alert" className="text-rose-700">{loadError}</span> : 'No vendor bank records match the current filters.'}
                   </td>
                 </tr>
@@ -809,6 +812,7 @@ export default function BankManagementPage() {
                         Sort: <span className="font-mono text-slate-500 font-semibold">{bank.sortcde || '—'}</span> | SWIFT: <span className="font-mono text-slate-500 font-semibold">{bank.swiftcde || '—'}</span>
                       </div>
                     </td>
+                    <td className="px-6 py-4 font-mono text-sm text-slate-700">{bank.brnch || '?'}</td>
                     <td className="px-6 py-4 text-sm text-slate-600">
                       {bank.physicalAddress?.town ? (
                         <>
