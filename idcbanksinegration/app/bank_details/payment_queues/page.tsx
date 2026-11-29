@@ -284,7 +284,14 @@ export default function PaymentQueuesPage() {
                       {summary.service ? <div className="mt-1 text-xs text-slate-500">{summary.service}</div> : null}
                     </td>
                     <td className="px-5 py-4 text-sm text-slate-700">
-                      <StatusBadge status={item.status} />
+                      {item.status === 'queued' && item.dispatchNotBefore && Date.parse(item.dispatchNotBefore) > Date.now() ? (
+                        <div className="space-y-1">
+                          <span className="inline-flex rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-800">Scheduled</span>
+                          <p className="text-xs text-slate-600">
+                            {new Date(item.dispatchNotBefore).toLocaleString('en-GB', { timeZone: 'Africa/Lusaka', dateStyle: 'medium', timeStyle: 'short' })} (Lusaka)
+                          </p>
+                        </div>
+                      ) : <StatusBadge status={item.status} />}
                       {responseDetails.length ? (
                         <div className="mt-1 text-xs font-normal break-words">
                           {responseDetails.map((detail) => (

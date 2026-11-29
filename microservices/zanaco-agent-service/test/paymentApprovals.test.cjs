@@ -6,7 +6,7 @@ function fixture(stages, bankCode = 'ZICB', configured = true) {
   const workflow = { version: 'VERSION', name: 'Supplier payments', bankCode, sourceBank: '', stages };
   const row = { queueId: 'Q1', bankCode, status: 'awaiting_approval', save: async () => {},
     paymentPayload: JSON.stringify(bankCode === 'ZICB' ? { h2hProtocol: 'h2h-v1' } : {}) };
-  const ledger = { state: row.status, nextRun: null, update: async values => Object.assign(ledger, values) };
+  const ledger = { state: row.status, nextRun: null, document: '{}', update: async values => Object.assign(ledger, values) };
   const audits = [];
   let tail = Promise.resolve();
   const approvals = load('idcbanksinegration/app/lib/paymentApprovals.ts', {
@@ -53,6 +53,8 @@ test('ZICB waits for all stages and distinct approvers, and bars the creator at 
   assert.equal(f.row.status, 'queued');
   assert.equal(f.ledger.state, 'queued');
   assert.ok(f.ledger.nextRun instanceof Date);
+  assert.equal(f.ledger.nextRun.getTime(), f.row.dispatchNotBefore.getTime());
+  assert.equal(JSON.parse(f.ledger.document).dispatchWeekdays, f.row.dispatchWeekdays);
   assert.equal(f.audits.length, 3);
 });
 

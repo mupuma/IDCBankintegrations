@@ -9,5 +9,9 @@ export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     const { connectDatabase } = await import('./app/lib/db');
     await connectDatabase();
+    const { startScheduledPortalDispatch } = await import('./app/lib/scheduledPortalDispatch');
+    startScheduledPortalDispatch();
+    const { startApprovalNotifications } = await import('./app/lib/approvalNotifications');
+    startApprovalNotifications();
   }
 }

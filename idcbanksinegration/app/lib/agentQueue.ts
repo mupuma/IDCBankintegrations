@@ -2,6 +2,7 @@ import { QueryTypes, Transaction } from 'sequelize';
 import { connectDatabase, getSequelize } from '@/app/lib/db';
 import { PaymentQueueRequest } from '@/app/models/internal/PaymentQueueRequest';
 import type { BankCode, PaymentsResponse } from '@/app/models/dtos';
+import { currentDayMask, dispatchDatedPayment } from './paymentDispatchSchedule';
 import { processedAtWrite } from './paymentProcessedAt';
 
 export type ClaimedQueueItem = {
@@ -30,19 +31,22 @@ export async function claimNextBankQueueItem(
   return sequelize.transaction(
     { isolationLevel: Transaction.ISOLATION_LEVELS.READ_COMMITTED },
     async (transaction) => {
+      const now = new Date();
       const rows = await sequelize.query<{ id: number }>(
         `
           SELECT id
           FROM payment_queue_requests
           WHERE bank_code = :bankCode
             AND status IN (:statuses)
+            AND (dispatch_not_before IS NULL OR dispatch_not_before <= :now)
+            AND (dispatch_weekdays IS NULL OR (dispatch_weekdays & :dayMask) <> 0)
             AND (bank_code <> 'ZICB' OR payment_payload NOT LIKE '%"h2hProtocol":"h2h-v1"%')
           ORDER BY created_at ASC, id ASC
           LIMIT 1
           FOR UPDATE
         `,
         {
-          replacements: { bankCode, statuses: CLAIMABLE_STATUSES },
+          replacements: { bankCode, statuses: CLAIMABLE_STATUSES, now, dayMask: currentDayMask(now) },
           type: QueryTypes.SELECT,
           transaction,
         },
@@ -53,7 +57,6 @@ export async function claimNextBankQueueItem(
         return null;
       }
 
-      const now = new Date();
       await PaymentQueueRequest.update(
         {
           status: 'processing',
@@ -76,7 +79,8 @@ export async function claimNextBankQueueItem(
         paymentId: record.paymentId,
         bankCode: record.bankCode as BankCode,
         sourceBank: record.sourceBank ?? null,
-        payment: parsePaymentPayload(record.paymentPayload),
+        payment: record.bankCode === 'ZANACO' && record.dispatchWeekdays != null
+          ? dispatchDatedPayment(parsePaymentPayload(record.paymentPayload), now) : parsePaymentPayload(record.paymentPayload),
         attempts: record.attempts,
         lockedBy: record.lockedBy ?? null,
       };

@@ -31,7 +31,7 @@ export function encryptSmtpPassword(password: string) {
   return Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString('base64');
 }
 
-export async function sendLoginEmail(config: SmtpConfiguration, to: string, subject: string, body: string) {
+export async function sendLoginEmail(config: SmtpConfiguration, to: string, subject: string, body: string, presentation?: { html: string; logo: Buffer; name: string }) {
   const bytes = Buffer.from(config.password, 'base64');
   const decipher = createDecipheriv('aes-256-gcm', encryptionKey(), bytes.subarray(0, 12));
   decipher.setAuthTag(bytes.subarray(12, 28));
@@ -48,5 +48,12 @@ export async function sendLoginEmail(config: SmtpConfiguration, to: string, subj
     disableFileAccess: true,
     disableUrlAccess: true,
   });
-  await transport.sendMail({ from: config.sender, to, subject, text: body });
+  await transport.sendMail({
+    from: presentation ? { name: presentation.name, address: config.sender } : config.sender,
+    to, subject, text: body,
+    ...(presentation ? {
+      html: presentation.html,
+      attachments: [{ filename: 'portal-logo.png', cid: 'portal-logo', content: presentation.logo, contentType: 'image/png' }],
+    } : {}),
+  });
 }

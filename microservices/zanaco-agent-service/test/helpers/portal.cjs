@@ -11,6 +11,8 @@ function load(relative, mocks = {}) {
   module.paths = Module._nodeModulePaths(path.dirname(filename));
   const original = module.require.bind(module);
   module.require = id => Object.hasOwn(mocks, id) ? mocks[id]
+    : ['./paymentDispatchSchedule', '../paymentDispatchSchedule', '@/app/lib/paymentDispatchSchedule'].includes(id) ? load('idcbanksinegration/app/lib/paymentDispatchSchedule.ts')
+    : ['./paymentDispatchEligibility', '@/app/lib/paymentDispatchEligibility'].includes(id) ? load('idcbanksinegration/app/lib/paymentDispatchEligibility.ts')
     : id === './enabledBanks' ? load('idcbanksinegration/app/lib/enabledBanks.ts')
     : ['./paymentProcessedAt', '../paymentProcessedAt'].includes(id) ? load('idcbanksinegration/app/lib/paymentProcessedAt.ts') : original(id);
   module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {

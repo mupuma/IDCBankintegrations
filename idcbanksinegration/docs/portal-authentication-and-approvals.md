@@ -16,6 +16,13 @@ one-minute interval between requests.
 
 ## Payment approvals
 
+Set **Bank dispatch schedule** on each approval workflow. Select the bank's
+working weekdays and choose to send on the approval day if open or always wait
+for the next working day. Days are in Lusaka time. The default is Monday to
+Friday and same-day dispatch when open. New instructions use the schedule saved
+with their workflow version. Apply `sql/add_payment_dispatch_schedule.sql` before
+deploying with `DB_SYNC=false`.
+
 With `DB_SYNC=false`, apply `sql/add_payment_approvals.sql` before deploying.
 Before operators submit new payments, an administrator must save a workflow
 under **Approval Workflows**. A default workflow covers every bank without
@@ -30,3 +37,13 @@ decision and its note remain in **History**. Rejected instructions
 remain in approval history. New workflow versions apply to future submissions.
 Instructions already queued before deployment continue through their current
 dispatch path.
+
+
+### Approval notifications
+
+Set the public portal base URL with `PAYMENT_PORTAL_URL` for links in approval
+emails. Configure and test SMTP under **Email Settings** and add an email
+address to each assigned user's account. A stage with multiple eligible
+approvers emails them individually. An ordered workflow emails each stage as
+it opens. Notification delivery runs in the portal and retries SMTP failures.
+Apply `sql/add_approval_notifications.sql` before deployment with `DB_SYNC=false`.

@@ -50,6 +50,7 @@ function fixture() {
   };
   const mocks = {
     'sequelize': { Op: ops, Transaction: { ISOLATION_LEVELS: { READ_COMMITTED: 'READ COMMITTED' } } },
+    '../paymentDispatchSchedule': load('idcbanksinegration/app/lib/paymentDispatchSchedule.ts'),
     '../paymentProcessedAt': load('idcbanksinegration/app/lib/paymentProcessedAt.ts'),
     '../db': { connectDatabase: async () => {}, getSequelize: async () => db },
     '@/app/models/internal/ZicbH2hPayment': models,
@@ -306,4 +307,19 @@ test('paid items cannot retry Sage accounting or submit another bank payment', a
   }
   assert.equal(await f.ledger.claimH2hWork(), null);
   assert.equal(f.payments.get(send.queueId).state, 'paid');
+});
+
+test('an overdue scheduled ZICB payment cannot be claimed on a closed day', async () => {
+  const f = fixture();
+  const payment = await f.ledger.enqueueH2h(f.payment, 'SOURCE');
+  const saved = f.payments.get(payment.queueId);
+  const { currentDayMask, nextDispatchAt } = load('idcbanksinegration/app/lib/paymentDispatchSchedule.ts');
+  const today = currentDayMask(new Date());
+  const permitted = today === 1 ? 2 : 1;
+  saved.document = JSON.stringify({ ...JSON.parse(saved.document), dispatchWeekdays: permitted });
+  saved.nextRun = new Date(0);
+  assert.equal(await f.ledger.claimH2hWork(), null);
+  assert.equal(saved.state, 'queued');
+  const scheduled = Date.parse(saved.nextRun);
+  assert.equal(scheduled, nextDispatchAt(new Date(), permitted).getTime());
 });

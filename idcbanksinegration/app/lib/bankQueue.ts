@@ -3,6 +3,8 @@ import { sendPaymentToBank } from './banks';
 import { connectDatabase } from './db';
 import { PaymentQueueRequest } from '@/app/models/internal/PaymentQueueRequest';
 import { terminalLog, terminalError } from '@/app/lib/terminalLog';
+import { dispatchDatedPayment } from './paymentDispatchSchedule';
+import { dispatchEligibility } from './paymentDispatchEligibility';
 import { processedAtWrite, processedAtIso } from './paymentProcessedAt';
 
 export type QueueStatus = 'awaiting_approval' | 'approval_rejected' | 'approval_returned' | 'queued' | 'pulled' | 'processing' | 'success' | 'failed' | 'submitting' | 'accepted' | 'unknown' | 'paid' | 'rejected' | 'needs_review';
@@ -22,6 +24,8 @@ export interface BankQueueItem {
   createdAt: string;
   updatedAt: string;
   processedAt?: string | null;
+  dispatchNotBefore?: string | null;
+  dispatchWeekdays?: number | null;
   previousAttempts?: PreviousPaymentAttempt[];
 }
 
@@ -102,7 +106,7 @@ export async function processQueueItem(queueId: string) {
     await connectDatabase();
     const [claimed] = await PaymentQueueRequest.update(
       { status: 'processing', attempts: item.attempts + 1 },
-      { where: { queueId, status: 'queued', paymentPayload: JSON.stringify(item.payment) } },
+      { where: { queueId, status: 'queued', paymentPayload: JSON.stringify(item.payment), ...dispatchEligibility() } },
     );
     if (!claimed) {
       processing.delete(queueId);
@@ -125,7 +129,8 @@ export async function processQueueItem(queueId: string) {
   });
 
   try {
-    const result = await sendPaymentToBank(item.bankCode, item.payment, queueId, item.sourceBank ?? null);
+    const payment = item.dispatchWeekdays != null ? dispatchDatedPayment(item.payment) : item.payment;
+    const result = await sendPaymentToBank(item.bankCode, payment, queueId, item.sourceBank ?? null);
     item.response = result.data;
     terminalLog('queue.process.bank_result', {
       queueId,
@@ -228,7 +233,7 @@ export async function ensureQueueItemProcessing(queueId: string) {
 }
 
 export async function rehydrateAndProcessQueueRecord(record: PaymentQueueRequest) {
-  if (record.status !== 'queued' || processing.has(record.queueId)) return null;
+  if ((record.dispatchNotBefore && new Date(record.dispatchNotBefore).getTime() > Date.now()) || record.status !== 'queued' || processing.has(record.queueId)) return null;
   if (record.bankCode === 'IZB') {
     terminalLog('queue.rehydrate.skipped_izb_pull_only', { queueId: record.queueId, paymentId: record.paymentId });
     return null;
@@ -255,6 +260,7 @@ export async function rehydrateAndProcessQueueRecord(record: PaymentQueueRequest
     record.sourceBank ?? null,
   );
   item.attempts = record.attempts;
+  item.dispatchWeekdays = record.dispatchWeekdays;
   item.status = 'queued';
   item.createdAt = record.createdAt.toISOString();
   item.processedAt = processedAtIso(record.processedAt);

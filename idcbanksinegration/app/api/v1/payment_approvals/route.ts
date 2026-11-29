@@ -27,8 +27,8 @@ export async function GET(request: NextRequest) {
     const approval = readApproval(row);
     const status = row.status;
     return {
-      queueId: row.queueId, paymentId: row.paymentId, bankCode: row.bankCode, sourceBank: row.sourceBank, status,
-      payment: JSON.parse(row.paymentPayload), approval,
+      queueId: row.queueId, paymentId: row.paymentId, bankCode: row.bankCode, sourceBank: row.sourceBank, status, dispatchNotBefore: row.dispatchNotBefore,
+      payment: JSON.parse(row.paymentPayload), approval: approval ? { ...approval, mail: undefined } : null,
       canDecide: status === AWAITING_APPROVAL && !!approval && canDecide(approval, user),
       canResubmit: canResubmit(status) && row.attempts === 0 && !row.claimedAt && !!approval && !approval.supersededBy && user.permissions.includes(PERMISSIONS.PAYMENTS_POST),
     };
@@ -69,7 +69,7 @@ export async function POST(request: NextRequest) {
       try { await rehydrateAndProcessQueueRecord(row); }
       catch { /* The persisted queue remains available for recovery. */ }
     }
-    return NextResponse.json({ success: true, status: row.status });
+    return NextResponse.json({ success: true, status: row.status, dispatchNotBefore: row.dispatchNotBefore });
   } catch (error) {
     if (error instanceof ApprovalError) return NextResponse.json({ error: error.message }, { status: error.status });
     throw error;

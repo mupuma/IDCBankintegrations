@@ -6,6 +6,7 @@ import { AuditLog } from '../models/internal/AuditLog';
 import { PaymentQueueRequest } from '../models/internal/PaymentQueueRequest';
 import { User } from '../models/internal/User';
 import { ZicbH2hPayment } from '../models/internal/ZicbH2hPayment';
+import { DEFAULT_DISPATCH_SCHEDULE, dispatchMask, nextDispatchAt, type DispatchSchedule } from './paymentDispatchSchedule';
 import { APPROVAL_ROLES } from './permissions';
 import type { SessionUser } from './rbac';
 
@@ -25,6 +26,7 @@ export interface WorkflowDefinition {
   bankCode: string;
   sourceBank: string;
   stages: ApprovalStage[];
+  dispatchSchedule?: DispatchSchedule;
 }
 
 interface Decision {
@@ -42,6 +44,7 @@ export interface ApprovalSnapshot {
   stage: number;
   decisions: Decision[];
   supersededBy?: string;
+  mail?: { token: string; sent: number[]; retry: Record<number, number> };
 }
 
 export class ApprovalError extends Error {
@@ -64,8 +67,8 @@ export async function saveWorkflow(input: Omit<WorkflowDefinition, 'version'>, a
   const ids = [...new Set(input.stages.flatMap(stage => stage.approverIds))];
   const db = await getSequelize();
   return db.transaction(async transaction => {
-    const count = await User.count({ where: { id: { [Op.in]: ids }, isActive: true, role: { [Op.in]: APPROVAL_ROLES } }, transaction });
-    if (count !== ids.length) throw new ApprovalError('Select active Payment Approvers or Administrators for every stage.', 400);
+    const count = await User.count({ where: { id: { [Op.in]: ids }, isActive: true, role: { [Op.in]: APPROVAL_ROLES }, email: { [Op.notIn]: [''] } }, transaction });
+    if (count !== ids.length) throw new ApprovalError('Select active Payment Approvers or Administrators with an email address for every stage.', 400);
     const workflow = { ...input, version: randomUUID() };
     const scope = workflowScope(input.bankCode, input.sourceBank);
     await ApprovalWorkflow.upsert({ scope, definition: JSON.stringify(workflow) }, { transaction });
@@ -96,7 +99,7 @@ export async function preparePaymentApproval(bankCode: string, sourceBank: strin
     throw new ApprovalError('This workflow needs more active Payment Approvers or Administrators. Ask an administrator to check the stage assignments.');
   }
   const snapshot: ApprovalSnapshot = { workflow, creatorId: Number(creatorId), stage: 0, decisions: [] };
-  return { status: AWAITING_APPROVAL, approvalSnapshot: JSON.stringify(snapshot) };
+  return { status: AWAITING_APPROVAL, approvalSnapshot: JSON.stringify(snapshot), approvalMailNextAt: new Date() };
 }
 
 export function canDecide(snapshot: ApprovalSnapshot, user: Pick<SessionUser, 'id' | 'role'>) {
@@ -129,13 +132,26 @@ export async function decidePayment(queueId: string, expectedVersion: string, ex
     else if (action === 'return') row.status = APPROVAL_RETURNED;
     else if (snapshot.decisions.filter(decision => decision.stage === expectedStage && decision.action === 'approve' && decision.userId !== snapshot.creatorId).length >= stage.required) {
       snapshot.stage += 1;
-      if (snapshot.stage === snapshot.workflow.stages.length) row.status = 'queued';
+      delete snapshot.mail;
+      row.approvalMailNextAt = snapshot.stage < snapshot.workflow.stages.length ? new Date() : null;
+      if (snapshot.stage === snapshot.workflow.stages.length) {
+        const schedule = snapshot.workflow.dispatchSchedule ?? DEFAULT_DISPATCH_SCHEDULE;
+        row.dispatchWeekdays = dispatchMask(schedule.days);
+        row.dispatchNotBefore = nextDispatchAt(new Date(), row.dispatchWeekdays, schedule.mode === 'next_working_day');
+        row.status = 'queued';
+      }
     }
+
+    if (row.status !== AWAITING_APPROVAL) row.approvalMailNextAt = null;
 
     if (JSON.parse(row.paymentPayload)?.h2hProtocol === 'h2h-v1') {
       if (!ledger || ledger.state !== AWAITING_APPROVAL) throw new ApprovalError('The payment ledger is not awaiting approval.');
       if (row.status !== AWAITING_APPROVAL) {
-        await ledger.update({ state: row.status, nextRun: row.status === 'queued' ? new Date() : null }, { transaction });
+        await ledger.update({
+          state: row.status,
+          nextRun: row.status === 'queued' ? row.dispatchNotBefore : null,
+          ...(row.status === 'queued' ? { document: JSON.stringify({ ...JSON.parse(ledger.document), dispatchWeekdays: row.dispatchWeekdays }) } : {}),
+        }, { transaction });
       }
     }
 
@@ -145,7 +161,7 @@ export async function decidePayment(queueId: string, expectedVersion: string, ex
       userId: user.id, username: user.username, action: action === 'approve' ? 'PAYMENT_APPROVED' : action === 'return' ? 'PAYMENT_APPROVAL_RETURNED' : 'PAYMENT_APPROVAL_REJECTED',
       resourceType: 'payment_queue', resourceId: queueId, correlationId: queueId,
       summary: (action === 'approve' ? 'Approved ' : action === 'return' ? 'Returned ' : 'Rejected ') + 'payment at stage ' + (expectedStage + 1),
-      details: JSON.stringify({ workflowVersion: snapshot.workflow.version, stage: expectedStage + 1, reason, status: row.status }),
+      details: JSON.stringify({ workflowVersion: snapshot.workflow.version, stage: expectedStage + 1, reason, status: row.status, dispatchNotBefore: row.dispatchNotBefore }),
       ipAddress: null, userAgent: null,
     }, { transaction });
     return row;

@@ -39,7 +39,7 @@ export default function LoginPage() {
         return;
       }
 
-      router.push("/bank_details");
+      router.push(data.user?.role === "APPROVER" ? "/bank_details/payment_approvals" : "/bank_details");
       router.refresh();
     } catch {
       setError("Unable to login. Please try again.");
