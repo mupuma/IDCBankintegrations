@@ -2,7 +2,7 @@ import { Op, type Transaction } from 'sequelize';
 import type { BankCode } from '@/app/models/dtos';
 import { PaymentQueueRequest } from '@/app/models/internal/PaymentQueueRequest';
 
-const ACTIVE_QUEUE_STATUSES = ['awaiting_approval', 'approval_rejected', 'queued', 'processing', 'success', 'submitting', 'accepted', 'unknown', 'paid', 'needs_review'];
+const ACTIVE_QUEUE_STATUSES = ['awaiting_approval', 'approval_rejected', 'approval_returned', 'queued', 'processing', 'success', 'submitting', 'accepted', 'unknown', 'paid', 'needs_review'];
 
 export interface ExistingPaymentPost {
   source: 'bank_queue';
@@ -20,7 +20,7 @@ export function buildAlreadyPostedMessage(
   requestedBankCode?: BankCode,
 ): string {
   if (existingPost.status === 'awaiting_approval') return 'This payment is already awaiting approval.';
-  if (existingPost.status === 'approval_rejected') return 'This payment was rejected in the approval workflow.';
+  if (['approval_rejected', 'approval_returned'].includes(existingPost.status)) return 'Open Payment Approvals and select Returned / rejected to review and resubmit this payment.';
   const postedBank = existingPost.bankCode;
   const target = `${postedBank} queue`;
 

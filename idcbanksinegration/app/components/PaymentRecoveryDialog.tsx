@@ -31,6 +31,12 @@ type Details = {
   history: Array<{ id: string; action: RecoveryAction; status: string; requestedBy: string; reason: string; createdAt?: string; result: { message?: string; queueId?: string; changes?: FieldChange[] } }>;
 };
 
+function correctionValue(value: unknown): string {
+  if (value == null || value === '') return '?';
+  if (typeof value === 'object') return Object.values(value).map(correctionValue).filter(part => part !== '?').join(', ') || '?';
+  return String(value);
+}
+
 export default function PaymentRecoveryDialog({ item, canEdit, canRecover, canRetry, onClose, onChange }: {
   item: BankQueueItem; canEdit: boolean; canRecover: boolean; canRetry: boolean; onClose(): void; onChange(): void;
 }) {
@@ -168,7 +174,7 @@ export default function PaymentRecoveryDialog({ item, canEdit, canRecover, canRe
                 <p className="font-semibold">{LABELS[entry.action]} · {entry.status}</p>
                 <p>{entry.requestedBy}: {entry.reason}</p>
                 {entry.createdAt ? <p className="mt-1 text-xs text-slate-500">{new Date(entry.createdAt).toLocaleString()}</p> : null}
-                {entry.result.changes?.length ? <dl className="mt-2 space-y-2">{entry.result.changes.map(change => <div key={change.field} className="rounded-lg bg-slate-50 p-2"><dt className="font-semibold">{change.field}</dt><dd className="break-all">Before: {JSON.stringify(change.before)}<br />After: {JSON.stringify(change.after)}</dd></div>)}</dl> : null}
+                {entry.result.changes?.length ? <dl className="mt-2 space-y-2">{entry.result.changes.map(change => <div key={change.field} className="rounded-lg bg-slate-50 p-2"><dt className="font-semibold">{change.field}</dt><dd className="break-all">Before: {correctionValue(change.before)}<br />After: {correctionValue(change.after)}</dd></div>)}</dl> : null}
                 {entry.result.message ? <p className="mt-1 text-slate-600">{entry.result.message}</p> : null}
                 {entry.result.queueId ? <p className="mt-1 font-mono text-xs">New queue: {entry.result.queueId}</p> : null}
               </li>)}

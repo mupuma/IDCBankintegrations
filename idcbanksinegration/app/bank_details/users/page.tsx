@@ -169,6 +169,7 @@ export default function UsersPage() {
             <p className="text-sm font-bold text-slate-900">{ROLE_LABELS[role]}</p>
             <p className="mt-1 text-xs text-slate-500">
               {role === ROLES.ADMIN && 'Manages users and views audit logs. Cannot edit bank details or submit payments.'}
+              {role === ROLES.APPROVER && 'Reviews assigned payment approvals. Payment initiation requires a separate operator account.'}
               {role === ROLES.BANK_DETAILS_MAKER && 'Creates and maintains bank details. Cannot submit payments to bank queues.'}
               {role === ROLES.OPERATOR && 'Submits payments to bank queues and manages payment recovery. Cannot edit bank details.'}
               {role === ROLES.VIEWER && 'Read-only access to bank details, payments, and queues.'}

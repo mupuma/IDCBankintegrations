@@ -16,6 +16,7 @@ export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 export const ROLES = {
   ADMIN: 'ADMIN',
   OPERATOR: 'OPERATOR',
+  APPROVER: 'APPROVER',
   BANK_DETAILS_MAKER: 'BANK_DETAILS_MAKER',
   VIEWER: 'VIEWER',
 } as const;
@@ -46,6 +47,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     PERMISSIONS.QUEUES_READ,
     PERMISSIONS.CASHBOOK_POST,
   ],
+  [ROLES.APPROVER]: [PERMISSIONS.PAYMENTS_READ, PERMISSIONS.QUEUES_READ],
   [ROLES.VIEWER]: [
     PERMISSIONS.BANK_DETAILS_READ,
     PERMISSIONS.PAYMENTS_READ,
@@ -59,6 +61,7 @@ export function normalizeRole(role: string | undefined | null): Role {
   if (upper === ROLES.VIEWER) return ROLES.VIEWER;
   if (upper === ROLES.BANK_DETAILS_MAKER) return ROLES.BANK_DETAILS_MAKER;
   if (upper === ROLES.OPERATOR) return ROLES.OPERATOR;
+  if (upper === ROLES.APPROVER) return ROLES.APPROVER;
   return ROLES.VIEWER;
 }
 
@@ -70,9 +73,12 @@ export function roleHasPermission(role: string | undefined | null, permission: P
   return getPermissionsForRole(role).includes(permission);
 }
 
+export const APPROVAL_ROLES = [ROLES.APPROVER, ROLES.ADMIN] as const;
+
 export const ROLE_LABELS: Record<Role, string> = {
   [ROLES.ADMIN]: 'Administrator',
   [ROLES.OPERATOR]: 'Payment Operator',
+  [ROLES.APPROVER]: 'Payment Approver',
   [ROLES.BANK_DETAILS_MAKER]: 'Bank Details Maker',
   [ROLES.VIEWER]: 'Viewer',
 };

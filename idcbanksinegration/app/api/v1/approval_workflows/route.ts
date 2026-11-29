@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { BANK_CODES } from '@/app/lib/banks';
 import { ApprovalError, readWorkflow, saveWorkflow, type ApprovalStage } from '@/app/lib/paymentApprovals';
-import { PERMISSIONS } from '@/app/lib/permissions';
+import { Op } from 'sequelize';
+import { APPROVAL_ROLES, PERMISSIONS } from '@/app/lib/permissions';
 import { isAuthError, requirePermission } from '@/app/lib/rbac';
 import { ApprovalWorkflow } from '@/app/models/internal/ApprovalWorkflow';
 import { User } from '@/app/models/internal/User';
@@ -11,7 +12,7 @@ export async function GET(request: NextRequest) {
   if (isAuthError(admin)) return admin;
   const [workflows, users] = await Promise.all([
     ApprovalWorkflow.findAll({ order: [['scope', 'ASC']] }),
-    User.findAll({ attributes: ['id', 'username'], where: { isActive: true }, order: [['username', 'ASC']] }),
+    User.findAll({ attributes: ['id', 'username'], where: { isActive: true, role: { [Op.in]: APPROVAL_ROLES } }, order: [['username', 'ASC']] }),
   ]);
   return NextResponse.json({ workflows: workflows.map(readWorkflow), users, banks: BANK_CODES });
 }

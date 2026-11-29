@@ -73,11 +73,15 @@ Apply `sql/add_payment_approvals.sql` on installations with `DB_SYNC=false`.
 Before submitting new payments, an administrator must save a matching workflow
 under **Approval Workflows**. A default workflow covers every bank without a more
 specific workflow. Each stage names its eligible users and required approval
-count. The creator can approve only when the workflow has one stage and lists
-that user as an approver.
+count. Assign approval stages to active Payment Approvers or Administrators.
+Use a separate Payment Operator account to submit payments.
 
 Operators submit payments for approval, and assigned users act from
-**Payment Approvals**. A rejected instruction remains in approval history.
+**Payment Approvals**. Approvers can return a payment with a correction note or
+reject it with a reason. Operators can review both outcomes in **Returned /
+rejected**, correct beneficiary and routing fields, and resubmit the same Sage
+payment. Each resubmission starts a fresh approval at stage one. The previous
+decision and its note remain in **History**. A rejected instruction remains in approval history.
 New workflow versions apply to future submissions. Instructions already queued
 before deployment continue through their current dispatch path.
 

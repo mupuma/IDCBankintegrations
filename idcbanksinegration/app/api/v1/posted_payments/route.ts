@@ -29,7 +29,7 @@ import { terminalLog, terminalError } from '@/app/lib/terminalLog';
 import { isQueueSearchField, matchesQueueSearch } from '@/app/lib/queueSearch';
 import { collapsePaidAttempts } from '@/app/lib/paymentAttemptHistory';
 
-import { APPROVAL_REJECTED, AWAITING_APPROVAL, ApprovalError, preparePaymentApproval } from '@/app/lib/paymentApprovals';
+import { APPROVAL_REJECTED, APPROVAL_RETURNED, AWAITING_APPROVAL, ApprovalError, preparePaymentApproval } from '@/app/lib/paymentApprovals';
 
 const BANK_PULL_API_KEY = process.env.BANK_PULL_API_KEY || null;
 
@@ -743,7 +743,7 @@ export async function GET(request: NextRequest) {
   if (queueId) {
     const record = await PaymentQueueRequest.findOne({ where: { queueId } });
     if (record) {
-      if (!sessionToken && (record.bankCode !== bankCode || [AWAITING_APPROVAL, APPROVAL_REJECTED].includes(record.status))) {
+      if (!sessionToken && (record.bankCode !== bankCode || [AWAITING_APPROVAL, APPROVAL_REJECTED, APPROVAL_RETURNED].includes(record.status))) {
         return NextResponse.json({ success: false, error: 'Queue item not found' }, { status: 404 });
       }
       const item = mapQueueRecordToItem(record);
@@ -788,7 +788,7 @@ export async function GET(request: NextRequest) {
     mergedById.set(item.id, item);
   }
   const visibleItems = sessionToken ? collapsePaidAttempts(mergedById) : Array.from(mergedById.values())
-    .filter(item => ![AWAITING_APPROVAL, APPROVAL_REJECTED].includes(item.status));
+    .filter(item => ![AWAITING_APPROVAL, APPROVAL_REJECTED, APPROVAL_RETURNED].includes(item.status));
   const mergedItems = visibleItems.filter(item => matchesQueueSearch(item, searchField, search)
     || item.previousAttempts?.some(attempt => {
       const previous = mergedById.get(attempt.id);

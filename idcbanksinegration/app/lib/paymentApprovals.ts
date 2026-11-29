@@ -6,9 +6,11 @@ import { AuditLog } from '../models/internal/AuditLog';
 import { PaymentQueueRequest } from '../models/internal/PaymentQueueRequest';
 import { User } from '../models/internal/User';
 import { ZicbH2hPayment } from '../models/internal/ZicbH2hPayment';
+import { APPROVAL_ROLES } from './permissions';
 import type { SessionUser } from './rbac';
 
 export const AWAITING_APPROVAL = 'awaiting_approval';
+export const APPROVAL_RETURNED = 'approval_returned';
 export const APPROVAL_REJECTED = 'approval_rejected';
 
 export interface ApprovalStage {
@@ -29,7 +31,7 @@ interface Decision {
   stage: number;
   userId: number;
   username: string;
-  action: 'approve' | 'reject';
+  action: 'approve' | 'reject' | 'return';
   reason: string;
   at: string;
 }
@@ -39,6 +41,7 @@ export interface ApprovalSnapshot {
   creatorId: number;
   stage: number;
   decisions: Decision[];
+  supersededBy?: string;
 }
 
 export class ApprovalError extends Error {
@@ -61,8 +64,8 @@ export async function saveWorkflow(input: Omit<WorkflowDefinition, 'version'>, a
   const ids = [...new Set(input.stages.flatMap(stage => stage.approverIds))];
   const db = await getSequelize();
   return db.transaction(async transaction => {
-    const count = await User.count({ where: { id: { [Op.in]: ids }, isActive: true }, transaction });
-    if (count !== ids.length) throw new ApprovalError('Select active portal users for every stage.', 400);
+    const count = await User.count({ where: { id: { [Op.in]: ids }, isActive: true, role: { [Op.in]: APPROVAL_ROLES } }, transaction });
+    if (count !== ids.length) throw new ApprovalError('Select active Payment Approvers or Administrators for every stage.', 400);
     const workflow = { ...input, version: randomUUID() };
     const scope = workflowScope(input.bankCode, input.sourceBank);
     await ApprovalWorkflow.upsert({ scope, definition: JSON.stringify(workflow) }, { transaction });
@@ -78,24 +81,27 @@ export async function saveWorkflow(input: Omit<WorkflowDefinition, 'version'>, a
 
 export async function preparePaymentApproval(bankCode: string, sourceBank: string | null | undefined, creatorId: number) {
   const scopes = [workflowScope(bankCode, sourceBank ?? ''), workflowScope(bankCode), workflowScope('')];
-  const rows = await ApprovalWorkflow.findAll({ where: { scope: { [Op.in]: scopes } } });
+  const rows = await ApprovalWorkflow.findAll();
+  if (rows.some(row => readWorkflow(row).stages.some(stage => stage.approverIds.includes(Number(creatorId))))) {
+    throw new ApprovalError('Your account is assigned to an approval workflow. Use a separate Payment Operator account to submit payments.', 403);
+  }
   const selected = scopes.map(scope => rows.find(row => row.scope.toUpperCase() === scope)).find(Boolean);
   if (!selected) throw new ApprovalError('An administrator must configure an approval workflow for this payment.');
   const workflow = readWorkflow(selected);
   const ids = [...new Set(workflow.stages.flatMap(stage => stage.approverIds))];
-  const users = await User.findAll({ attributes: ['id'], where: { id: { [Op.in]: ids }, isActive: true } });
+  const users = await User.findAll({ attributes: ['id'], where: { id: { [Op.in]: ids }, isActive: true, role: { [Op.in]: APPROVAL_ROLES } } });
   const activeIds = new Set(users.map(user => Number(user.id)));
   if (workflow.stages.some(stage => stage.approverIds.filter(id =>
-    activeIds.has(id) && (workflow.stages.length === 1 || id !== Number(creatorId))).length < stage.required)) {
-    throw new ApprovalError('This workflow does not have enough eligible active approvers.');
+    activeIds.has(id) && id !== Number(creatorId)).length < stage.required)) {
+    throw new ApprovalError('This workflow needs more active Payment Approvers or Administrators. Ask an administrator to check the stage assignments.');
   }
   const snapshot: ApprovalSnapshot = { workflow, creatorId: Number(creatorId), stage: 0, decisions: [] };
   return { status: AWAITING_APPROVAL, approvalSnapshot: JSON.stringify(snapshot) };
 }
 
-export function canDecide(snapshot: ApprovalSnapshot, userId: number) {
-  const id = Number(userId);
-  return (snapshot.workflow.stages.length === 1 || snapshot.creatorId !== id)
+export function canDecide(snapshot: ApprovalSnapshot, user: Pick<SessionUser, 'id' | 'role'>) {
+  const id = Number(user.id);
+  return APPROVAL_ROLES.some(role => role === user.role) && snapshot.creatorId !== id
     && snapshot.workflow.stages[snapshot.stage]?.approverIds.includes(id) === true
     && !snapshot.decisions.some(decision => decision.stage === snapshot.stage && decision.userId === id);
 }
@@ -113,14 +119,15 @@ export async function decidePayment(queueId: string, expectedVersion: string, ex
     if (!row || row.status !== AWAITING_APPROVAL) throw new ApprovalError('This payment is no longer awaiting approval.');
     const snapshot = readApproval(row);
     if (!snapshot || snapshot.workflow.version !== expectedVersion || snapshot.stage !== expectedStage) throw new ApprovalError('The approval stage changed. Refresh and review the current stage.');
-    if (!canDecide(snapshot, user.id)) throw new ApprovalError('You are not eligible to decide at this stage.', 403);
+    if (!canDecide(snapshot, user)) throw new ApprovalError('You are not eligible to decide at this stage.', 403);
     const stage = snapshot.workflow.stages[snapshot.stage];
     snapshot.decisions.push({
       stage: snapshot.stage, userId: Number(user.id), username: user.username, action, reason, at: new Date().toISOString(),
     });
 
     if (action === 'reject') row.status = APPROVAL_REJECTED;
-    else if (snapshot.decisions.filter(decision => decision.stage === expectedStage && decision.action === 'approve').length >= stage.required) {
+    else if (action === 'return') row.status = APPROVAL_RETURNED;
+    else if (snapshot.decisions.filter(decision => decision.stage === expectedStage && decision.action === 'approve' && decision.userId !== snapshot.creatorId).length >= stage.required) {
       snapshot.stage += 1;
       if (snapshot.stage === snapshot.workflow.stages.length) row.status = 'queued';
     }
@@ -135,9 +142,9 @@ export async function decidePayment(queueId: string, expectedVersion: string, ex
     row.approvalSnapshot = JSON.stringify(snapshot);
     await row.save({ transaction });
     await AuditLog.create({
-      userId: user.id, username: user.username, action: action === 'approve' ? 'PAYMENT_APPROVED' : 'PAYMENT_APPROVAL_REJECTED',
+      userId: user.id, username: user.username, action: action === 'approve' ? 'PAYMENT_APPROVED' : action === 'return' ? 'PAYMENT_APPROVAL_RETURNED' : 'PAYMENT_APPROVAL_REJECTED',
       resourceType: 'payment_queue', resourceId: queueId, correlationId: queueId,
-      summary: (action === 'approve' ? 'Approved ' : 'Rejected ') + 'payment at stage ' + (expectedStage + 1),
+      summary: (action === 'approve' ? 'Approved ' : action === 'return' ? 'Returned ' : 'Rejected ') + 'payment at stage ' + (expectedStage + 1),
       details: JSON.stringify({ workflowVersion: snapshot.workflow.version, stage: expectedStage + 1, reason, status: row.status }),
       ipAddress: null, userAgent: null,
     }, { transaction });
