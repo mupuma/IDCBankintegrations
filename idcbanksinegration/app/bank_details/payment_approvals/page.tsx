@@ -1,9 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ApprovalSnapshot } from '@/app/lib/paymentApprovals';
 
 type Decision = 'approve' | 'return' | 'reject';
+type Confirmation = {
+  action: Decision | 'resubmit';
+  reason: string;
+  stage?: number;
+  version?: string;
+  corrections?: { paymentId: string; fields: Record<string, unknown> }[];
+};
 type Fields = Record<string, string>;
 type Payment = Record<string, unknown>;
 type View = 'pending' | 'corrections' | 'history';
@@ -128,6 +135,11 @@ function ApprovalCard({ item, submit, busy }: {
 }) {
   const [reason, setReason] = useState('');
   const [editing, setEditing] = useState(false);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
+  const descriptionId = useId();
   const approval = item.approval;
   const active = approval?.workflow.stages[approval.stage];
   const decisions = approval?.decisions ?? [];
@@ -137,8 +149,38 @@ function ApprovalCard({ item, submit, busy }: {
   const currency = display(item.payment.currency ?? item.payment.currencyCode ?? batch?.currency);
   const lines = paymentLines(item);
 
+  const action = confirmation?.action;
+  const releasesPayment = !!approval && active && approval.stage === approval.workflow.stages.length - 1
+    && count + 1 >= active.required;
+  const confirmationText = {
+    approve: { title: 'Approve this payment?', button: 'Confirm approval', description: releasesPayment
+      ? 'This decision completes approval and releases the payment to the bank queue.'
+      : 'This decision records your approval. The payment is released only after all required approvals are complete.' },
+    return: { title: 'Return this payment for correction?', button: 'Confirm return',
+      description: 'The current approval stops. A Payment Operator can review your note, make corrections and resubmit.' },
+    reject: { title: 'Reject this payment?', button: 'Confirm rejection',
+      description: 'The current approval ends and the payment stays out of the bank queue. The reason is recorded in history.' },
+    resubmit: { title: 'Resubmit this payment for approval?', button: 'Confirm resubmission',
+      description: 'The payment starts a fresh approval at stage one. The earlier decision remains in history.' },
+  };
+  const prompt = action ? confirmationText[action] : null;
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (confirmation && dialog && !dialog.open) {
+      dialog.showModal();
+      cancelRef.current?.focus();
+    }
+  }, [confirmation]);
+
   function decide(action: Decision) {
-    void submit({ action, reason, stage: approval?.stage, version: approval?.workflow.version });
+    setConfirmation({ action, reason: reason.trim(), stage: approval?.stage, version: approval?.workflow.version });
+  }
+
+  function confirm() {
+    if (!confirmation || busy || !dialogRef.current?.open) return;
+    dialogRef.current.close();
+    void submit(confirmation);
   }
 
   return <article className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -186,12 +228,89 @@ function ApprovalCard({ item, submit, busy }: {
       <button className={button} disabled={busy} aria-expanded={editing} onClick={() => setEditing(!editing)}>
         {editing ? 'Close correction form' : 'Review and resubmit'}
       </button>
-      {editing && <ResubmissionForm item={item} busy={busy} onSubmit={(reason, corrections) => submit({ action: 'resubmit', reason, corrections })} />}
+      {editing && <ResubmissionForm item={item} busy={busy} onSubmit={async (reason, corrections) => { setConfirmation({ action: 'resubmit', reason: reason.trim(), corrections }); }} />}
     </>}
+    <dialog ref={dialogRef} onClose={() => setConfirmation(null)} aria-labelledby={titleId} aria-describedby={descriptionId}
+      className="m-auto max-h-[90vh] w-[calc(100%_-_2rem)] max-w-lg overflow-y-auto rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-900/50">
+      {prompt && <div className="space-y-4 p-5 sm:p-6">
+        <div>
+          <h3 id={titleId} className="text-lg font-semibold">{prompt.title}</h3>
+          <p id={descriptionId} className="mt-2 text-sm leading-6 text-slate-700">{prompt.description}</p>
+        </div>
+        <dl className="grid gap-3 rounded-lg bg-slate-50 p-4 sm:grid-cols-2">
+          <Value name="Payment reference" value={item.paymentId} />
+          <Value name="Bank" value={item.bankCode} />
+          {Number.isFinite(amount) && <Value name="Amount" value={currency + ' ' + money.format(amount)} />}
+          {active && action !== 'resubmit' && <Value name="Approval stage" value={active.name} />}
+          {confirmation?.reason && <div className="sm:col-span-2">
+            <Value name={action === 'resubmit' ? 'Resubmission note' : 'Decision note'} value={confirmation.reason} />
+          </div>}
+        </dl>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button ref={cancelRef} type="button" className={button} onClick={() => dialogRef.current?.close()}>Cancel</button>
+          <button type="button" disabled={busy} onClick={confirm}
+            className={action === 'reject' ? 'rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50' : primary}>
+            {prompt.button}
+          </button>
+        </div>
+      </div>}
+    </dialog>
   </article>;
 }
 
 const views: Record<View, string> = { pending: 'Pending approval', corrections: 'Returned / rejected', history: 'History' };
+
+const emptyStates: Record<View, { title: string; description: string; action: string; destination: View }> = {
+  pending: {
+    title: 'No payments awaiting approval',
+    description: 'Payments submitted for approval will appear here when they reach their first approval stage.',
+    action: 'View approval history',
+    destination: 'history',
+  },
+  corrections: {
+    title: 'No returned or rejected payments',
+    description: 'Payments returned for correction or rejected during approval will appear here with the approver?s reason.',
+    action: 'View pending approvals',
+    destination: 'pending',
+  },
+  history: {
+    title: 'No approval history yet',
+    description: 'Payments appear here once their workflow is approved, returned or rejected.',
+    action: 'View pending approvals',
+    destination: 'pending',
+  },
+};
+
+function EmptyApprovals({ view, page, onNavigate }: {
+  view: View;
+  page: number;
+  onNavigate: (view: View) => void;
+}) {
+  const state = emptyStates[view];
+  const beyondFirstPage = page > 1;
+
+  return (
+    <section aria-labelledby="empty-approvals-title" className="flex min-h-72 flex-col items-center justify-center rounded-xl border border-slate-200 bg-white px-6 py-12 text-center shadow-sm sm:px-10">
+      <div aria-hidden="true" className="mb-5 flex h-14 w-14 items-center justify-center rounded-xl border border-blue-100 bg-blue-50">
+        <span className="flex h-7 w-5 flex-col gap-1 rounded border-2 border-blue-700 bg-white px-0.5 pt-1">
+          <span className="h-0.5 rounded-full bg-blue-600" />
+          <span className="h-0.5 rounded-full bg-blue-500" />
+          <span className="h-0.5 w-2 rounded-full bg-blue-400" />
+        </span>
+      </div>
+      <h2 id="empty-approvals-title" className="text-lg font-semibold tracking-tight text-slate-900">
+        {beyondFirstPage ? 'No payments on this page' : state.title}
+      </h2>
+      <p className="mt-2 max-w-sm text-sm leading-6 text-slate-600">
+        {beyondFirstPage ? 'Return to the first page to see the latest results.' : state.description}
+      </p>
+      <button type="button" className={button + ' mt-5 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700'}
+        onClick={() => onNavigate(beyondFirstPage ? view : state.destination)}>
+        {beyondFirstPage ? 'Back to first page' : state.action}
+      </button>
+    </section>
+  );
+}
 
 export default function PaymentApprovalsPage() {
   const [items, setItems] = useState<ApprovalItem[]>([]);
@@ -202,9 +321,11 @@ export default function PaymentApprovalsPage() {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
+    setLoadError('');
     try {
       const query = new URLSearchParams({ page: String(page), history: view === 'history' ? '1' : '0', corrections: view === 'corrections' ? '1' : '0' });
       const response = await fetch('/api/v1/payment_approvals?' + query, { signal });
@@ -212,6 +333,8 @@ export default function PaymentApprovalsPage() {
       if (!response.ok) throw new Error(data.error);
       setItems(data.items);
       setTotal(data.total);
+    } catch {
+      if (!signal?.aborted) setLoadError('Payment approvals could not be loaded. Refresh to try again.');
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
@@ -219,11 +342,17 @@ export default function PaymentApprovalsPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    load(controller.signal).catch(error => {
-      if (!controller.signal.aborted) setError(error.message);
-    });
+    void load(controller.signal);
     return () => controller.abort();
   }, [load]);
+
+  function navigate(nextView: View) {
+    if (nextView === view && page === 1) return;
+    setError('');
+    setLoading(true);
+    setView(nextView);
+    setPage(1);
+  }
 
   async function submit(item: ApprovalItem, fields: Record<string, unknown>) {
     setBusy(true);
@@ -255,19 +384,26 @@ export default function PaymentApprovalsPage() {
     <h1 className="text-2xl font-semibold text-slate-900">Payment Approvals</h1>
     <nav aria-label="Approval views" className="flex flex-wrap gap-2">
       {(Object.keys(views) as View[]).map(key => <button key={key} className={key === view ? primary : button}
-        aria-pressed={key === view} disabled={busy} onClick={() => { setError(''); setView(key); setPage(1); }}>{views[key]}</button>)}
-      <button className={button} disabled={busy || loading} onClick={() => { setError(''); void load().catch(error => setError(error.message)); }}>Refresh</button>
+        aria-pressed={key === view} disabled={busy} onClick={() => navigate(key)}>{views[key]}</button>)}
+      <button className={button} disabled={busy || loading} onClick={() => { setError(''); void load(); }}>Refresh</button>
     </nav>
     {message && <p className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-900" role="status">{message}</p>}
     {error && <p className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">{error}</p>}
-    {loading ? <p role="status" className="text-sm text-slate-600">Loading payments…</p> : <>
-      {items.length === 0 && <p className="text-sm text-slate-600">No payments in this view.</p>}
-      {items.map(item => <ApprovalCard key={item.queueId + ':' + item.approval?.stage} item={item} busy={busy} submit={fields => submit(item, fields)} />)}
-    </>}
-    <div className="flex items-center gap-3">
-      <button className={button} disabled={page <= 1 || busy || loading} onClick={() => setPage(page - 1)}>Previous</button>
-      <span className="text-sm text-slate-600">Page {page} of {Math.max(1, Math.ceil(total / 25))}</span>
-      <button className={button} disabled={page * 25 >= total || busy || loading} onClick={() => setPage(page + 1)}>Next</button>
-    </div>
+    {loading ? (
+      <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600" role="status">Loading payments?</div>
+    ) : loadError ? (
+      <div className="rounded-xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-800" role="alert">{loadError}</div>
+    ) : items.length === 0 ? (
+      <EmptyApprovals view={view} page={page} onNavigate={navigate} />
+    ) : (
+      items.map(item => <ApprovalCard key={item.queueId + ':' + item.approval?.stage} item={item} busy={busy} submit={fields => submit(item, fields)} />)
+    )}
+    {!loading && !loadError && items.length > 0 && (page > 1 || total > 25) && (
+      <div className="flex items-center gap-3">
+        <button className={button} disabled={page <= 1 || busy} onClick={() => { setLoading(true); setPage(page - 1); }}>Previous</button>
+        <span className="text-sm text-slate-600">Page {page} of {Math.max(1, Math.ceil(total / 25))}</span>
+        <button className={button} disabled={page * 25 >= total || busy} onClick={() => { setLoading(true); setPage(page + 1); }}>Next</button>
+      </div>
+    )}
   </section>;
 }
