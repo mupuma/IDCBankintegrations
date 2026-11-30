@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { paymentErrors } from '../../../../shared/zicb-h2h';
 import { useAdaptiveQueuePolling } from '@/app/lib/useAdaptiveQueuePolling';
 import { motion, AnimatePresence } from 'framer-motion';
+import Pagination from '@/app/components/Pagination';
 import TransactionHealth from '@/app/components/TransactionHealth';
 import { bankResponseReferences } from '@/app/lib/bankResponseDetails';
 import { usePortalUser } from '@/app/lib/usePortalUser';
@@ -1254,11 +1255,11 @@ export default function PaymentQueueDashboard() {
         ) : null}
       </div>
 
-      <div className="mt-8 bg-white rounded-xl shadow-sm border border-slate-200/80 overflow-hidden">
-        <div className="overflow-x-auto">
+      <div data-table-card className="mt-8 scroll-mt-20 bg-white rounded-xl shadow-sm border border-slate-200/80 overflow-hidden lg:scroll-mt-4">
+        <div data-table-scroll className="max-h-[70vh] overflow-auto">
           <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-slate-50 border-b border-slate-200/60">
+            <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_0_rgb(226_232_240)]">
+              <tr className="bg-slate-50">
                 <th className="px-6 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
                   <input
                     type="checkbox"
@@ -1508,39 +1509,14 @@ export default function PaymentQueueDashboard() {
           </table>
         </div>
 
-        <div className="px-6 py-4 bg-slate-50 border-t border-slate-200/60 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <span className="text-xs font-semibold text-slate-500">
-            Showing {visiblePayments.length > 0 ? (effectivePage - 1) * pageSize + 1 : 0} – {Math.min(effectivePage * pageSize, visiblePayments.length)} of {visiblePayments.length} payment records
-          </span>
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-slate-400 font-bold uppercase tracking-wider">Per Page:</span>
-              <select
-                value={pageSize}
-                onChange={(event) => { setPageSize(Number(event.target.value)); setCurrentPage(1); }}
-                className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-blue-500/20"
-              >
-                {[10, 25, 50, 100].map(size => <option key={size} value={size}>{size}</option>)}
-              </select>
-            </div>
-            <div className="flex gap-1">
-              <button
-                disabled={effectivePage <= 1}
-                onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
-                className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 disabled:opacity-40 disabled:pointer-events-none hover:bg-slate-50 transition-all outline-none"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" /></svg>
-              </button>
-              <button
-                disabled={effectivePage >= totalPages}
-                onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
-                className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 disabled:opacity-40 disabled:pointer-events-none hover:bg-slate-50 transition-all outline-none"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
-              </button>
-            </div>
-          </div>
-        </div>
+        <Pagination
+          page={currentPage}
+          pageSize={pageSize}
+          total={visiblePayments.length}
+          itemLabel="payments"
+          onPageChange={setCurrentPage}
+          onPageSizeChange={setPageSize}
+        />
       </div>
 
       {/* <div className="mt-8 bg-white rounded-xl shadow-sm border border-slate-200/80 overflow-hidden">
