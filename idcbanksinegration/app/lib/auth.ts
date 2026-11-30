@@ -16,11 +16,11 @@ export function getSessionMaxAgeSeconds() {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_SESSION_MAX_AGE_SECONDS;
 }
 
-export async function encrypt(payload: any) {
+export async function encrypt(payload: any, maxAge = getSessionMaxAgeSeconds()) {
   return await new SignJWT(payload)
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
-    .setExpirationTime(`${getSessionMaxAgeSeconds()}s`)
+    .setExpirationTime(`${maxAge}s`)
     .sign(getJwtSecret());
 }
 

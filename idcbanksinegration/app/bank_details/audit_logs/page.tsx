@@ -36,6 +36,7 @@ function AuditDetails({ value }: { value: unknown }) {
 const ACTION_LABELS: Record<string, string> = {
   LOGIN: 'Login',
   LOGIN_FAILED: 'Login failed',
+  PASSWORD_CHANGED: "Password changed",
   LOGOUT: 'Logout',
   PAYMENT_POSTED: 'Payment posted',
   APPROVAL_WORKFLOW_SAVED: 'Approval workflow saved',

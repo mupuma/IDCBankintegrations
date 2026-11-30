@@ -11,6 +11,7 @@ import {
 export type AuditAction =
   | 'LOGIN'
   | 'LOGIN_FAILED'
+  | 'PASSWORD_CHANGED'
   | 'LOGOUT'
   | 'APPROVAL_WORKFLOW_SAVED'
   | 'PAYMENT_APPROVAL_REQUESTED'

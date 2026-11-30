@@ -21,17 +21,19 @@ test('bank detail makers and payment operators have separate duties, including a
   }
 });
 
-function fixture(role, fail = false) {
+function fixture(role, fail = false, mustChangePassword = false, passwordVersion = 'current') {
   class NextResponse {
     static json(body, options) { return Object.assign(new NextResponse(), { body, status: options?.status || 200 }); }
   }
   const rbac = load('idcbanksinegration/app/lib/rbac.ts', {
     'next/server': { NextResponse },
-    '../api/auth/login/middleware/auth': { verifySessionToken: async () => ({ sub: '1', username: 'test', role: 'ADMIN' }) },
+    '../api/auth/login/middleware/auth': { verifySessionToken: async () => ({ sub: '1', username: 'test', role: 'ADMIN', passwordVersion }) },
     './db': { connectDatabase: async () => { if (fail) throw new Error('Database unavailable'); } },
     '../models/internal/LoginOtp': { LoginSmtpSettings: { findByPk: async () => null } },
+    './passwordSession': { passwordVersion: () => 'current' },
+    '../models/internal/LoginOtp': { LoginSmtpSettings: { findByPk: async () => null } },
     './auditLog': { logAuditEvent: async () => {} },
-    '../models/internal/User': { User: { findByPk: async () => ({ id: 1, username: 'test', role, isActive: true }) } },
+    '../models/internal/User': { User: { findByPk: async () => ({ id: 1, username: 'test', role, isActive: true, mustChangePassword }) } },
     './permissions': permissions,
   });
   const request = { cookies: { get: () => ({ value: 'session' }) }, json: async () => ({}) };
@@ -67,4 +69,10 @@ test('legacy Sage queue endpoint also rejects makers before reading or enqueuing
   });
   const response = await route.POST({ ...f.request, json: () => assert.fail('Must authorize before reading payment') });
   assert.equal(response.status, 403);
+});
+
+test('required password changes and stale password sessions block portal permissions', async () => {
+  for (const f of [fixture(ROLES.OPERATOR, false, true), fixture(ROLES.OPERATOR, false, false, 'stale')]) {
+    assert.equal((await f.rbac.requirePermission(f.request, P.PAYMENTS_POST)).status, 401);
+  }
 });

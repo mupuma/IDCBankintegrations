@@ -28,7 +28,6 @@ export default function UsersPage() {
   const [newEmail, setNewEmail] = useState('');
   const [editEmail, setEditEmail] = useState('');
   const [newUsername, setNewUsername] = useState('');
-  const [newPassword, setNewPassword] = useState('');
   const [newRole, setNewRole] = useState<Role>(ROLES.OPERATOR);
 
   const [editingUser, setEditingUser] = useState<PortalUserRow | null>(null);
@@ -57,7 +56,6 @@ export default function UsersPage() {
   function openCreate() {
     setNewUsername('');
     setNewEmail('');
-    setNewPassword('');
     setNewRole(ROLES.OPERATOR);
     setFormError(null);
     setShowCreate(true);
@@ -66,7 +64,6 @@ export default function UsersPage() {
   function closeCreate() {
     if (saving) return;
     setShowCreate(false);
-    setNewPassword('');
     setFormError(null);
   }
 
@@ -98,7 +95,6 @@ export default function UsersPage() {
         body: JSON.stringify({
           username: newUsername,
           email: newEmail,
-          password: newPassword,
           role: newRole,
         }),
       });
@@ -109,9 +105,8 @@ export default function UsersPage() {
         return;
       }
 
-      setMessage(`User ${newUsername} created.`);
+      setMessage(`User ${newUsername} created and temporary password emailed.`);
       setNewUsername('');
-      setNewPassword('');
       setNewRole(ROLES.OPERATOR);
       setShowCreate(false);
       void loadUsers();
@@ -352,17 +347,6 @@ export default function UsersPage() {
             Email
             <input type="email" value={newEmail} onChange={event => setNewEmail(event.target.value)}
               maxLength={254} required className={fieldClass} />
-          </label>
-          <label className="block text-sm">
-            <span className="mb-1 block font-medium text-slate-700">Password</span>
-            <input
-              type="password"
-              value={newPassword}
-              onChange={(event) => setNewPassword(event.target.value)}
-              required
-              autoComplete="new-password"
-              className={fieldClass}
-            />
           </label>
           <label className="block text-sm">
             <span className="mb-1 block font-medium text-slate-700">Role</span>

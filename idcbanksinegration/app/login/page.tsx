@@ -2,16 +2,20 @@
 
 import { useState } from "react";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
+import ChangePasswordDialog from "@/app/components/ChangePasswordDialog";
 
 export default function LoginPage() {
-  const router = useRouter();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [challengeId, setChallengeId] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
+  const [mustChangePassword, setMustChangePassword] = useState(false);
+
+  function openPortal(role?: string) {
+    window.location.assign(role === "APPROVER" ? "/bank_details/payment_approvals" : "/bank_details");
+  }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -39,8 +43,14 @@ export default function LoginPage() {
         return;
       }
 
-      router.push(data.user?.role === "APPROVER" ? "/bank_details/payment_approvals" : "/bank_details");
-      router.refresh();
+      if (data.mustChangePassword) {
+        setPassword("");
+        setChallengeId(null);
+        setCode("");
+        setMustChangePassword(true);
+        return;
+      }
+      openPortal(data.user?.role);
     } catch {
       setError("Unable to login. Please try again.");
     } finally {
@@ -50,6 +60,7 @@ export default function LoginPage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-white lg:grid lg:grid-cols-[minmax(420px,36vw)_minmax(0,1fr)]">
+      {mustChangePassword && <ChangePasswordDialog firstLogin onClose={() => setMustChangePassword(false)} onSuccess={openPortal} />}
       {/* ── Left: login form ── */}
       <div className="relative z-10 order-2 flex flex-1 flex-col justify-center bg-white px-6 py-10 lg:order-none lg:px-0 lg:py-0">
         {/* Soft slanted edge overlapping the image */}

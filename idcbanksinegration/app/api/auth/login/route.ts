@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { encrypt, getSessionMaxAgeSeconds } from '../../../lib/auth';
-import { sessionCookieOptions } from '../../../lib/sessionCookie';
+import { loginResponse } from '../../../lib/passwordSession';
 import { User } from '../../../models/internal/User';
 import { ensureDefaultAdmin } from '../../../lib/initDefaultAdmin';
 import { logAuditEvent } from '../../../lib/auditLog';
@@ -66,13 +65,6 @@ export async function POST(request: NextRequest) {
 }
 
 async function completeLogin(user: User, request: NextRequest, emailOtp: boolean) {
-  const token = await encrypt({
-    emailOtp,
-    sub: String(user.id),
-    username: user.username,
-    role: user.role,
-  });
-
   await logAuditEvent({
     userId: user.id,
     username: user.username,
@@ -83,16 +75,5 @@ async function completeLogin(user: User, request: NextRequest, emailOtp: boolean
     request,
   });
 
-  const response = NextResponse.json({
-    success: true,
-    user: {
-      id: user.id,
-      username: user.username,
-      role: user.role,
-    },
-  });
-
-  response.cookies.set('session', token, sessionCookieOptions(getSessionMaxAgeSeconds()));
-
-  return response;
+  return loginResponse(user, emailOtp);
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { verifySessionToken } from '../api/auth/login/middleware/auth';
+import { passwordVersion } from './passwordSession';
 import { connectDatabase } from './db';
 import { logAuditEvent } from './auditLog';
 import { User } from '../models/internal/User';
@@ -46,16 +47,9 @@ export async function getSessionUser(request: NextRequest): Promise<SessionUser 
     const settings = await LoginSmtpSettings.findByPk(1);
     if (settings?.enabled && payload?.emailOtp !== true) return null;
     const user = await User.findByPk(fromToken.id);
-    if (user?.isActive === false) return null;
-    if (user) {
-      const role = user.role ?? 'VIEWER';
-      return {
-        id: user.id,
-        username: user.username,
-        role,
-        permissions: getPermissionsForRole(role),
-      };
-    }
+    if (!user?.isActive || user.mustChangePassword || payload?.passwordVersion !== passwordVersion(user.password)) return null;
+    const role = user.role ?? 'VIEWER';
+    return { id: user.id, username: user.username, role, permissions: getPermissionsForRole(role) };
   } catch (error) {
     console.error('Session user DB lookup failed; access denied:', error);
   }
