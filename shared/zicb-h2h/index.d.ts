@@ -11,6 +11,7 @@ export function paymentErrors(payment: any, scale?: number): string[];
 export function buildBatch(payment: any, options: { reference: string; prcn: string; regionCode: string; amountScale?: number }): Batch;
 export function validateBatch(channel: Channel, batch: unknown, scale?: number): string[];
 export function submissionOutcome(httpStatus: number, body: unknown): Outcome;
+export function bankValidationError(body: unknown): string | undefined;
 export function itemOutcome(item: unknown, channel: Channel): Outcome;
 export function statusOutcome(body: unknown, batch: Batch, channel: Channel): Outcome;
 export function callbackErrors(body: unknown): string[];

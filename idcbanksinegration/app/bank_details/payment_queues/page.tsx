@@ -62,6 +62,7 @@ export default function PaymentQueuesPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [total, setTotal] = useState<number | null>(null);
+  const [serverStatusCounts, setServerStatusCounts] = useState<Record<string, number> | null>(null);
   const [searchField, setSearchField] = useState<QueueSearchField>('all');
   const [searchText, setSearchText] = useState('');
   const [appliedSearch, setAppliedSearch] = useState<{ field: QueueSearchField; text: string }>({ field: 'all', text: '' });
@@ -104,6 +105,7 @@ export default function PaymentQueuesPage() {
       const nextItems = Array.isArray(data.items) ? data.items : [];
       setItems(nextItems);
       setTotal(typeof data.total === 'number' ? data.total : null);
+      setServerStatusCounts(data.statusCounts && typeof data.statusCounts === 'object' ? data.statusCounts : null);
       return nextItems;
     } catch (err: any) {
       if (version === requestVersion.current) setError(err?.message || 'Unable to load queue items');
@@ -121,6 +123,7 @@ export default function PaymentQueuesPage() {
   ]);
 
   const statusCounts = useMemo(() => {
+    if (serverStatusCounts) return serverStatusCounts;
     return filteredItems.reduce(
       (acc, item) => {
         acc[item.status] = (acc[item.status] ?? 0) + 1;
@@ -133,7 +136,7 @@ export default function PaymentQueuesPage() {
         failed: 0,
       } as Record<string, number>,
     );
-  }, [filteredItems]);
+  }, [filteredItems, serverStatusCounts]);
 
   return (
     <div className="min-h-screen">
@@ -200,18 +203,18 @@ export default function PaymentQueuesPage() {
         </div>
       </div>
 
-      <div className="rounded-3xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+      <div data-table-card className="scroll-mt-20 overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm lg:scroll-mt-4">
         <div className="px-6 py-5 border-b border-slate-200 bg-slate-50 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-lg font-semibold text-slate-900">Queue Transactions</h2>
             <p className="text-sm text-slate-500">Showing {selectedBankTab === 'ALL' ? 'all banks' : selectedBankTab} queue items.</p>
           </div>
           <div className="text-sm text-slate-500">
-            {loading ? 'Refreshing...' : `${filteredItems.length} items`}
+            {loading ? 'Refreshing...' : `${(total ?? filteredItems.length).toLocaleString('en-GB')} items`}
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div data-table-scroll className="max-h-[70vh] overflow-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200/60">
@@ -297,8 +300,9 @@ export default function PaymentQueuesPage() {
           page={page}
           pageSize={pageSize}
           total={total}
-          onPageChange={(p) => setPage(p)}
-          onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
+          itemLabel="payments"
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
         />
       </div>
       {recoveryItem ? <PaymentRecoveryDialog key={recoveryItem.id} item={recoveryItem}
