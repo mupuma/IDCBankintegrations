@@ -21,5 +21,3 @@ review-*
 *.log
 npm-debug.log*
 
-# Excluded microservices
-/microservices/zicb-agent-service/
