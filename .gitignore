@@ -22,4 +22,5 @@ review-*
 npm-debug.log*
 
 # Excluded microservices
-/microservices/zicb-agent-service/
+/microservices/zanaco-agent-service/
+/microservices/izb-agent-service/
