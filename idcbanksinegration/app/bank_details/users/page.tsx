@@ -21,10 +21,10 @@ export default function UsersPage() {
   const [message, setMessage] = useState<string | null>(null);
 
   const [showCreate, setShowCreate] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [newUsername, setNewUsername] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [editEmail, setEditEmail] = useState('');
-  const [newPassword, setNewPassword] = useState('');
   const [newRole, setNewRole] = useState<Role>(ROLES.OPERATOR);
 
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -52,34 +52,31 @@ export default function UsersPage() {
 
   async function handleCreate(event: React.FormEvent) {
     event.preventDefault();
+    if (creating) return;
     setError(null);
     setMessage(null);
+    setCreating(true);
+    try {
+      const response = await fetch('/api/v1/users', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: newUsername, email: newEmail, role: newRole }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data?.error || 'Failed to create user');
 
-    const response = await fetch('/api/v1/users', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        username: newUsername,
-        password: newPassword,
-        email: newEmail,
-        role: newRole,
-      }),
-    });
-
-    const data = await response.json();
-    if (!response.ok) {
-      setError(data?.error || 'Failed to create user');
-      return;
+      setMessage(`User ${newUsername} created and temporary password emailed.`);
+      setNewUsername('');
+      setNewEmail('');
+      setNewRole(ROLES.OPERATOR);
+      setShowCreate(false);
+      void loadUsers();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Failed to create user');
+    } finally {
+      setCreating(false);
     }
-
-    setMessage(`User ${newUsername} created.`);
-    setNewUsername('');
-    setNewEmail('');
-    setNewPassword('');
-    setNewRole(ROLES.OPERATOR);
-    setShowCreate(false);
-    void loadUsers();
   }
 
   async function handleUpdate(user: PortalUserRow) {
@@ -214,18 +211,8 @@ export default function UsersPage() {
             </label>
             <label className="block text-sm">
               <span className="mb-1 block font-medium text-slate-700">Email</span>
-              <input type="email" maxLength={254} required={newRole === ROLES.APPROVER} value={newEmail}
+              <input type="email" maxLength={254} required value={newEmail}
                 onChange={event => setNewEmail(event.target.value)} className="w-full rounded-lg border border-slate-200 px-3 py-2" />
-            </label>
-            <label className="block text-sm">
-              <span className="mb-1 block font-medium text-slate-700">Password</span>
-              <input
-                type="password"
-                value={newPassword}
-                onChange={(event) => setNewPassword(event.target.value)}
-                required
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-              />
             </label>
             <label className="block text-sm">
               <span className="mb-1 block font-medium text-slate-700">Role</span>
@@ -244,9 +231,10 @@ export default function UsersPage() {
           </div>
           <button
             type="submit"
-            className="mt-4 rounded-lg bg-[#f26522] px-4 py-2 text-sm font-semibold text-white hover:bg-[#e05a1c]"
+            disabled={creating}
+            className="mt-4 rounded-lg bg-[#f26522] px-4 py-2 text-sm font-semibold text-white hover:bg-[#e05a1c] disabled:opacity-50"
           >
-            Create user
+            {creating ? 'Creating…' : 'Create user'}
           </button>
         </form>
       ) : null}

@@ -1,10 +1,13 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { connectDatabase } from '@/app/lib/db';
+import { randomBytes } from 'node:crypto';
+import { UniqueConstraintError } from 'sequelize';
+import { connectDatabase, getSequelize } from '@/app/lib/db';
 import { logAuditEvent } from '@/app/lib/auditLog';
 import { PERMISSIONS, ROLES, ROLE_LABELS, normalizeRole } from '@/app/lib/permissions';
 import { isAuthError, requirePermission } from '@/app/lib/rbac';
-import { normalizeEmail } from '@/app/lib/loginSmtp';
+import { normalizeEmail, sendLoginEmail, type SmtpConfiguration } from '@/app/lib/loginSmtp';
+import { LoginSmtpSettings } from '@/app/models/internal/LoginOtp';
 import { User } from '@/app/models/internal/User';
 
 function serializeUser(user: User) {
@@ -37,16 +40,15 @@ export async function POST(request: NextRequest) {
 
   const body = await request.json();
   const username = String(body?.username ?? '').trim();
-  const password = String(body?.password ?? '');
   const role = normalizeRole(body?.role);
   const email = normalizeEmail(body?.email);
-  if ((body?.email && !email) || (role === ROLES.APPROVER && !email)) {
+  if (!email) {
     return NextResponse.json({ error: 'Enter a valid email address.' }, { status: 400 });
   }
 
-  if (!username || !password) {
+  if (!username) {
     return NextResponse.json(
-      { error: 'Username and password are required.' },
+      { error: 'Username is required.' },
       { status: 400 },
     );
   }
@@ -62,13 +64,38 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Username already exists.' }, { status: 409 });
   }
 
-  const user = await User.create({
-    username,
-    email,
-    password,
-    role,
-    isActive: true,
-  });
+  const settings = await LoginSmtpSettings.findByPk(1);
+  if (!settings?.configuration) {
+    return NextResponse.json({ error: 'Configure SMTP in Email Settings before creating users.' }, { status: 503 });
+  }
+
+  const temporaryPassword = randomBytes(24).toString('base64url');
+  const deliveryError = new Error('Temporary password email failed');
+  const db = await getSequelize();
+  let user: User;
+  try {
+    user = await db.transaction(async transaction => {
+      const created = await User.create({
+        username, email, password: temporaryPassword, role, isActive: true, mustChangePassword: true,
+      }, { transaction });
+      try {
+        await sendLoginEmail(JSON.parse(settings.configuration) as SmtpConfiguration, email,
+          'Your Payments Portal account',
+          `Username: ${username}\nTemporary password: ${temporaryPassword}\n\nSign in to your Payments Portal and choose a new password when prompted.`);
+      } catch {
+        throw deliveryError;
+      }
+      return created;
+    });
+  } catch (error) {
+    if (error === deliveryError) {
+      return NextResponse.json({ error: 'The temporary password email could not be sent. Check Email Settings and try again.' }, { status: 503 });
+    }
+    if (error instanceof UniqueConstraintError) {
+      return NextResponse.json({ error: 'Username already exists.' }, { status: 409 });
+    }
+    throw error;
+  }
 
   await logAuditEvent({
     userId: auth.id,

@@ -2,12 +2,18 @@
 
 import { useState } from "react";
 import Image from "next/image";
+import ChangePasswordDialog from "@/app/components/ChangePasswordDialog";
 
 export default function LoginPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [mustChangePassword, setMustChangePassword] = useState(false);
+
+  function openPortal(role?: string) {
+    window.location.assign(role === "APPROVER" ? "/bank_details/payment_approvals" : "/bank_details");
+  }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -29,7 +35,12 @@ export default function LoginPage() {
         return;
       }
 
-      window.location.assign(data.user?.role === "APPROVER" ? "/bank_details/payment_approvals" : "/bank_details");
+      if (data.mustChangePassword) {
+        setPassword("");
+        setMustChangePassword(true);
+        return;
+      }
+      openPortal(data.user?.role);
     } catch {
       setError("Unable to login. Please try again.");
     } finally {
@@ -39,6 +50,7 @@ export default function LoginPage() {
 
   return (
     <div className="flex min-h-screen flex-col lg:grid lg:grid-cols-[minmax(0,560px)_1fr]">
+      {mustChangePassword && <ChangePasswordDialog firstLogin onClose={() => setMustChangePassword(false)} onSuccess={openPortal} />}
       {/* ── Left: login form ── */}
       <div className="relative z-10 order-2 flex flex-1 flex-col justify-center bg-white py-12 lg:order-none lg:py-0">
         {/* Soft slanted edge overlapping the image */}

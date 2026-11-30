@@ -19,6 +19,7 @@ interface UserAttributes {
   password: string;
   role: string;
   isActive: boolean;
+  mustChangePassword?: boolean;
 }
 
 interface UserCreationAttributes extends Omit<UserAttributes, 'id' | 'isActive'> {
@@ -76,6 +77,9 @@ export class User extends Model<User, UserCreationAttributes> {
     defaultValue: true,
   })
   declare isActive: boolean;
+
+  @Column({ type: DataType.BOOLEAN, field: 'must_change_password', allowNull: false, defaultValue: false })
+  declare mustChangePassword: boolean;
 
   // Hash password before creating
   @BeforeCreate

@@ -24,6 +24,7 @@ export async function middleware(request: NextRequest) {
 
   try {
     const payload = await decrypt(token);
+    if (!payload.sub || !payload.username || !payload.passwordVersion) throw new Error('Invalid portal session');
     const response = NextResponse.next();
     response.cookies.set(
       'session',
@@ -31,6 +32,7 @@ export async function middleware(request: NextRequest) {
         sub: payload.sub,
         username: payload.username,
         role: payload.role,
+        passwordVersion: payload.passwordVersion,
       }),
       sessionCookieOptions(getSessionMaxAgeSeconds()),
     );

@@ -1,8 +1,10 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { PERMISSIONS, ROLE_LABELS, normalizeRole, type Permission } from '@/app/lib/permissions';
+import ChangePasswordDialog from '@/app/components/ChangePasswordDialog';
 import { usePortalUser } from '@/app/lib/usePortalUser';
 
 type NavItem = {
@@ -125,6 +127,8 @@ export default function BankDetailsSidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const { user, loading, hasPermission } = usePortalUser();
+  const [showPasswordDialog, setShowPasswordDialog] = useState(false);
+  const [passwordChanged, setPasswordChanged] = useState(false);
 
   const canAccess = (permission: Permission) =>
     loading || hasPermission(permission);
@@ -200,6 +204,13 @@ export default function BankDetailsSidebar() {
           </div>
         </div>
 
+        {user && <button type="button" onClick={() => { setPasswordChanged(false); setShowPasswordDialog(true); }}
+          className="mb-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100">
+          Change password
+        </button>}
+        {passwordChanged && <p role="status" className="mb-2 text-center text-xs text-emerald-700">Password changed.</p>}
+        {showPasswordDialog && <ChangePasswordDialog onClose={() => setShowPasswordDialog(false)}
+          onSuccess={() => { setShowPasswordDialog(false); setPasswordChanged(true); }} />}
         <button
           type="button"
           onClick={handleLogout}
