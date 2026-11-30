@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import path from 'node:path';
+import { join } from 'node:path';
 import { Op } from 'sequelize';
 import { getSequelize } from './db';
-import { AWAITING_APPROVAL, canDecide, readApproval } from './paymentApprovals';
+import { AWAITING_APPROVAL, approvalScope, canDecide, readApproval, readWorkflow, stageApproverIds } from './paymentApprovals';
 import { approvalEmail, approvalInboxUrl } from './approvalEmailTemplate';
 import { normalizeEmail, sendLoginEmail, type SmtpConfiguration } from './loginSmtp';
 import { LoginSmtpSettings } from '../models/internal/LoginOtp';
+import { ApprovalWorkflow } from '../models/internal/ApprovalWorkflow';
 import { PaymentQueueRequest } from '../models/internal/PaymentQueueRequest';
 import { User } from '../models/internal/User';
 
@@ -42,21 +43,23 @@ export async function deliverPendingApprovals() {
 
   const { queueId, snapshot, token } = claimed;
   const stage = snapshot.workflow.stages[snapshot.stage];
+  const workflowRow = await ApprovalWorkflow.findByPk(approvalScope(snapshot));
+  const workflow = workflowRow ? readWorkflow(workflowRow) : undefined;
   const progress = snapshot.mail!;
   const users = await User.findAll({
-    where: { id: { [Op.in]: stage.approverIds }, isActive: true },
+    where: { id: { [Op.in]: stageApproverIds(snapshot, workflow) }, isActive: true },
     attributes: ['id', 'role', 'email'],
   });
-  const eligible = users.filter(user => canDecide(snapshot, user) && !progress.sent.includes(Number(user.id)));
+  const eligible = users.filter(user => canDecide(snapshot, user, workflow) && !progress.sent.includes(Number(user.id)));
   const ready = eligible.filter(user => (progress.retry[user.id] ?? 0) <= Date.now());
   const batch = ready.slice(0, 5);
-  const logo = batch.length ? await readFile(path.join(process.cwd(), 'public', BRAND.logo)) : Buffer.alloc(0);
+  const logo = batch.length ? await readFile(join(process.cwd(), 'public', BRAND.logo)) : Buffer.alloc(0);
   const latest = await PaymentQueueRequest.findOne({ where: { queueId, status: AWAITING_APPROVAL } });
   const latestApproval = latest && readApproval(latest);
   if (latestApproval?.mail?.token !== token) return;
   const email = approvalEmail(BRAND, claimed.paymentId, claimed.bank, stage.name, approvalInboxUrl(process.env.PAYMENT_PORTAL_URL));
   const results = await Promise.all(batch.map(async user => {
-    if (!canDecide(latestApproval, user)) return { id: Number(user.id), delivered: false };
+    if (!canDecide(latestApproval, user, workflow)) return { id: Number(user.id), delivered: false };
     const address = normalizeEmail(user.email);
     if (!address) return { id: Number(user.id), delivered: false };
     try {
@@ -81,7 +84,7 @@ export async function deliverPendingApprovals() {
         mail.retry[result.id] = Date.now() + RETRY_MS;
       }
     }
-    const outstanding = eligible.filter(user => canDecide(current, user) && !mail.sent.includes(Number(user.id)));
+    const outstanding = eligible.filter(user => canDecide(current, user, workflow) && !mail.sent.includes(Number(user.id)));
     const nextAt = outstanding.length ? Math.min(...outstanding.map(user => mail.retry[user.id] ?? Date.now())) : null;
     await row.update({
       approvalSnapshot: JSON.stringify(current),

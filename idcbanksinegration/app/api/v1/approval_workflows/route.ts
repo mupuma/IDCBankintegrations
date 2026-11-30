@@ -48,6 +48,9 @@ export async function POST(request: NextRequest) {
     }
     stages.push({ name: stageName, approverIds, required: item.required });
   }
+  if (new Set(stages.map(stage => stage.name.toLowerCase())).size !== stages.length) {
+    return NextResponse.json({ error: 'Use a different name for each approval stage.' }, { status: 400 });
+  }
 
   try {
     const workflow = await saveWorkflow({ name, bankCode, sourceBank, stages, dispatchSchedule }, admin);
