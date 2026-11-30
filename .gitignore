@@ -1,18 +1,25 @@
+# Dependencies
 node_modules/
-.env
-zanaco_*
-review-*
-# Compiled JavaScript
-dist/
 
 # Environment files
 .env
 .env.*
 !.env.example
 
+# Compiled JavaScript
+dist/
+
+# Next.js generated files
+.next/
+next-env.d.ts
+
+# Temporary and review files
+zanaco_*
+review-*
+
 # Logs
 *.log
 npm-debug.log*
 
-
-microservices/zicb-agent-service
+# Excluded microservices
+/microservices/zicb-agent-service/
