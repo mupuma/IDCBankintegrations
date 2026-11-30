@@ -142,11 +142,12 @@ function ResubmissionForm({ item, busy, onSubmit }: {
   </form>;
 }
 
-function ApprovalCard({ item, submit, busy, compact }: {
+function ApprovalCard({ item, submit, busy, compact, selection }: {
   item: ApprovalItem;
   submit: (fields: Record<string, unknown>) => Promise<void>;
   busy: boolean;
   compact: boolean;
+  selection?: { checked: boolean; toggle: () => void };
 }) {
   const [reason, setReason] = useState('');
   const [editing, setEditing] = useState(false);
@@ -203,6 +204,10 @@ function ApprovalCard({ item, submit, busy, compact }: {
     <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
       <div className="min-w-0">
         <h2 className="break-words text-base font-semibold text-slate-900">{lines.length > 1 ? lines.length + ' payments' : display(item.payment.vendorName ?? item.payment.accountName) || item.paymentId}</h2>
+        {selection && <label className="mt-2 inline-flex items-center gap-2 text-sm text-slate-700">
+          <input type="checkbox" checked={selection.checked} disabled={busy} onChange={selection.toggle} />
+          Select {item.paymentId}
+        </label>}
         <p className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-xs text-slate-600">
           <span className="break-all font-mono tabular-nums text-slate-700">{item.paymentId}</span>
           <span>{item.bankCode}</span>
@@ -350,10 +355,16 @@ export default function PaymentApprovalsPage() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
+  const [selected, setSelected] = useState<string[]>([]);
+  const bulkDialog = useRef<HTMLDialogElement>(null);
+  const bulkTitleId = useId();
+  const eligible = view === 'pending' ? items.filter(item => item.canDecide && item.approval) : [];
+  const reviewed = eligible.filter(item => selected.includes(item.queueId));
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setLoadError('');
+    setSelected([]);
     try {
       const query = new URLSearchParams({ page: String(page), history: view === 'history' ? '1' : '0', corrections: view === 'corrections' ? '1' : '0' });
       const response = await fetch('/api/v1/payment_approvals?' + query, { signal });
@@ -412,6 +423,36 @@ export default function PaymentApprovalsPage() {
     }
   }
 
+  async function approveSelected() {
+    if (busy || !reviewed.length) return;
+    bulkDialog.current?.close();
+    setBusy(true);
+    setMessage('');
+    setError('');
+    try {
+      const response = await fetch('/api/v1/payment_approvals', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'approve_bulk', items: reviewed.map(({ queueId, approval }) => ({
+          queueId, version: approval!.workflow.version, stage: approval!.stage,
+        })) }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+      const results: { queueId: string; status?: string; error?: string }[] = data.results;
+      const approved = results.filter(result => !result.error);
+      const queued = approved.filter(result => result.status === 'queued').length;
+      if (approved.length) setMessage(`Approved ${approved.length} of ${reviewed.length} selected entries at their current stage. ${queued} queued for bank dispatch.`);
+      setError(results.filter(result => result.error).map(result =>
+        `${reviewed.find(item => item.queueId === result.queueId)?.paymentId ?? result.queueId} — ${result.error}`).join('\n'));
+      await load();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Bulk approval could not be confirmed. Refresh before retrying.');
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return <section className="w-full min-w-0 space-y-5">
     <h1 className="text-2xl font-semibold text-slate-900">Payment Approvals</h1>
     <nav aria-label="Approval views" className="flex flex-wrap gap-2">
@@ -420,7 +461,30 @@ export default function PaymentApprovalsPage() {
       <button className={button} disabled={busy || loading} onClick={() => { setError(''); void load(); }}>Refresh</button>
     </nav>
     {message && <p className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-900" role="status">{message}</p>}
-    {error && <p className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">{error}</p>}
+    {error && <p className="whitespace-pre-line rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">{error}</p>}
+    {!loading && !loadError && eligible.length > 0 && <div className="flex flex-wrap items-center gap-3">
+      <button type="button" className={button} disabled={busy} onClick={() =>
+        setSelected(reviewed.length === eligible.length ? [] : eligible.map(item => item.queueId))}>
+        {reviewed.length === eligible.length ? 'Clear selection' : 'Select eligible on this page'}
+      </button>
+      <button type="button" className={primary} disabled={busy || !reviewed.length} onClick={() => bulkDialog.current?.showModal()}>
+        Approve selected ({reviewed.length})
+      </button>
+    </div>}
+    <dialog ref={bulkDialog} aria-labelledby={bulkTitleId}
+      className="m-auto w-[min(30rem,calc(100%-2rem))] rounded-xl border border-slate-200 bg-white p-6 text-slate-900 shadow-xl backdrop:bg-slate-950/50">
+      <h2 id={bulkTitleId} className="text-lg font-semibold">Approve {reviewed.length} selected entries?</h2>
+      <p className="mt-2 text-sm text-slate-600">Each approval applies to the current stage. Final approvals release payments according to their bank dispatch schedules.</p>
+      <ul className="my-4 max-h-48 space-y-1 overflow-auto rounded-lg bg-slate-50 p-3 text-sm">
+        {reviewed.map(item => <li key={item.queueId} className="break-words">
+          {item.paymentId} · {item.bankCode} · Stage {item.approval!.stage + 1}
+        </li>)}
+      </ul>
+      <div className="flex justify-end gap-2">
+        <button type="button" autoFocus className={button} onClick={() => bulkDialog.current?.close()}>Cancel</button>
+        <button type="button" className={primary} disabled={busy || !reviewed.length} onClick={() => void approveSelected()}>Confirm approvals</button>
+      </div>
+    </dialog>
     {loading ? (
       <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600" role="status">Loading payments?</div>
     ) : loadError ? (
@@ -430,7 +494,11 @@ export default function PaymentApprovalsPage() {
     ) : (
       <div className={view === 'history' ? 'grid items-start gap-4 xl:grid-cols-2' : 'grid gap-4'}>
         {items.map(item => <ApprovalCard key={item.queueId + ':' + item.approval?.stage} item={item}
-          busy={busy} compact={view === 'history'} submit={fields => submit(item, fields)} />)}
+          busy={busy} compact={view === 'history'} submit={fields => submit(item, fields)}
+          selection={view === 'pending' && item.canDecide ? {
+            checked: selected.includes(item.queueId),
+            toggle: () => setSelected(ids => ids.includes(item.queueId) ? ids.filter(id => id !== item.queueId) : [...ids, item.queueId]),
+          } : undefined} />)}
       </div>
     )}
     {!loading && !loadError && items.length > 0 && (page > 1 || total > 25) && (

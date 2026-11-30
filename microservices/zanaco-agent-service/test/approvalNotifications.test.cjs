@@ -16,6 +16,8 @@ function fixture(stages) {
     './db': { getSequelize: async () => ({ transaction: run => run({ LOCK: { UPDATE: 'UPDATE' } }) }) },
     './paymentApprovals': {
       AWAITING_APPROVAL: 'awaiting_approval', readApproval: value => JSON.parse(value.approvalSnapshot),
+      approvalScope: () => 'ZICB:',
+      stageApproverIds: approval => approval.workflow.stages[approval.stage].approverIds,
       canDecide: (approval, user) => approval.workflow.stages[approval.stage].approverIds.includes(user.id) && user.role === 'APPROVER',
     },
     './approvalEmailTemplate': template,
@@ -24,6 +26,7 @@ function fixture(stages) {
       sent.push({ to, subject, presentation });
     } },
     '../models/internal/LoginOtp': { LoginSmtpSettings: { findByPk: async () => ({ configuration: '{}' }) } },
+    '../models/internal/ApprovalWorkflow': { ApprovalWorkflow: { findByPk: async () => null } },
     '../models/internal/PaymentQueueRequest': { PaymentQueueRequest: {
       findOne: async ({ where }) => where.queueId || (row.approvalMailNextAt && row.approvalMailNextAt <= new Date()) ? row : null,
     } },

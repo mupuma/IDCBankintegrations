@@ -63,6 +63,24 @@ export function readApproval(row: PaymentQueueRequest): ApprovalSnapshot | null 
   return row.approvalSnapshot ? JSON.parse(row.approvalSnapshot) as ApprovalSnapshot : null;
 }
 
+export function approvalScope(snapshot: ApprovalSnapshot) {
+  return workflowScope(snapshot.workflow.bankCode, snapshot.workflow.sourceBank);
+}
+
+export function stageApproverIds(snapshot: ApprovalSnapshot, current?: WorkflowDefinition) {
+  const stage = snapshot.workflow.stages[snapshot.stage];
+  if (!stage) return [];
+  if (!current || current.version === snapshot.workflow.version) return stage.approverIds;
+
+  const name = stage.name.trim().toLowerCase();
+  const sameStage = (candidate: ApprovalStage) => candidate.name.trim().toLowerCase() === name;
+  const currentStages = current.stages.filter(sameStage);
+  // Older workflows may contain duplicate stage names. Keep the saved assignment
+  // if the current stage cannot be identified unambiguously.
+  return currentStages.length === 1 && snapshot.workflow.stages.filter(sameStage).length === 1
+    ? currentStages[0].approverIds : stage.approverIds;
+}
+
 export async function saveWorkflow(input: Omit<WorkflowDefinition, 'version'>, admin: SessionUser) {
   const ids = [...new Set(input.stages.flatMap(stage => stage.approverIds))];
   const db = await getSequelize();
@@ -102,14 +120,15 @@ export async function preparePaymentApproval(bankCode: string, sourceBank: strin
   return { status: AWAITING_APPROVAL, approvalSnapshot: JSON.stringify(snapshot), approvalMailNextAt: new Date() };
 }
 
-export function canDecide(snapshot: ApprovalSnapshot, user: Pick<SessionUser, 'id' | 'role'>) {
+export function canDecide(snapshot: ApprovalSnapshot, user: Pick<SessionUser, 'id' | 'role'>, current?: WorkflowDefinition) {
   const id = Number(user.id);
   return APPROVAL_ROLES.some(role => role === user.role) && snapshot.creatorId !== id
-    && snapshot.workflow.stages[snapshot.stage]?.approverIds.includes(id) === true
+    && stageApproverIds(snapshot, current).includes(id)
     && !snapshot.decisions.some(decision => decision.stage === snapshot.stage && decision.userId === id);
 }
 
 export async function decidePayment(queueId: string, expectedVersion: string, expectedStage: number, action: Decision['action'], reason: string, user: SessionUser) {
+  if (!APPROVAL_ROLES.some(role => role === user.role)) throw new ApprovalError('You are not eligible to decide at this stage.', 403);
   const original = await PaymentQueueRequest.findOne({ where: { queueId }, attributes: ['bankCode'] });
   if (!original) throw new ApprovalError('Payment not found.', 404);
 
@@ -122,7 +141,11 @@ export async function decidePayment(queueId: string, expectedVersion: string, ex
     if (!row || row.status !== AWAITING_APPROVAL) throw new ApprovalError('This payment is no longer awaiting approval.');
     const snapshot = readApproval(row);
     if (!snapshot || snapshot.workflow.version !== expectedVersion || snapshot.stage !== expectedStage) throw new ApprovalError('The approval stage changed. Refresh and review the current stage.');
-    if (!canDecide(snapshot, user)) throw new ApprovalError('You are not eligible to decide at this stage.', 403);
+    const workflowRow = await ApprovalWorkflow.findByPk(approvalScope(snapshot), { transaction, lock: transaction.LOCK.SHARE });
+    const currentUser = await User.findByPk(user.id, { transaction, lock: transaction.LOCK.SHARE });
+    if (!currentUser?.isActive || !canDecide(snapshot, currentUser, workflowRow ? readWorkflow(workflowRow) : undefined)) {
+      throw new ApprovalError('You are not eligible to decide at this stage.', 403);
+    }
     const stage = snapshot.workflow.stages[snapshot.stage];
     snapshot.decisions.push({
       stage: snapshot.stage, userId: Number(user.id), username: user.username, action, reason, at: new Date().toISOString(),
