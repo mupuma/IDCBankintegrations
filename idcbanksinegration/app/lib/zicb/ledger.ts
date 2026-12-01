@@ -275,9 +275,10 @@ export async function receiveH2hCallback(channel: Channel, body: any) {
   await connectDatabase();
   const db = await getSequelize();
   return db.transaction(async transaction => {
-    const row = await ZicbH2hPayment.findOne({ where: { reference: body.reference, prcn: body.prcn_number, channel }, transaction, lock: transaction.LOCK.UPDATE });
-    if (!row) throw new LedgerError('Unknown batch/item reference', 404);
-    const id = hash(JSON.stringify([channel, body.reference, body.prcn_number, body.status_code, body.bankRef || '']));
+    const row = await ZicbH2hPayment.findOne({ where: { prcn: body.prcn_number, channel }, transaction, lock: transaction.LOCK.UPDATE });
+    if (!row) throw new LedgerError('Unknown PRCN for this channel', 404);
+    // Keep the original event key for callbacks that used the submitted batch reference.
+    const id = hash(JSON.stringify([channel, row.reference, row.prcn, body.status_code, body.bankRef || '']));
     if (await ZicbH2hEvent.findByPk(id, { transaction })) throw new LedgerError('Reference has already been processed', 409);
     const doc = documentOf(row);
     if (!doc.submittedAt) throw new LedgerError('Payment has not been submitted', 409);

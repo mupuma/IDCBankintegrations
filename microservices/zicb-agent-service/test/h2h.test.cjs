@@ -369,6 +369,7 @@ test('mismatched status currency and malformed value-date suffixes are rejected'
 test('callbacks require item identity, valid outcome and a posting reference on success', () => {
   assert.equal(contract.callbackErrors({ reference: 'b', prcn_number: 'p', status_code: 200 }).length, 1);
   assert.deepEqual(contract.callbackErrors({ reference: 'b', prcn_number: 'p', status_code: 400, bankRef: '' }), []);
+  assert.deepEqual(contract.callbackErrors({ prcn_number: 'p', status_code: 200, bankRef: 'bank' }), []);
   assert.ok(contract.callbackErrors({ reference: 'b', status_code: 500 }).length);
 });
 test('late responses cannot downgrade final settlement; conflicts are held', () => {

@@ -127,7 +127,7 @@ All payment submission requests use a batch envelope.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `reference` | string | Yes | IDC external batch reference. ZICB must preserve this value for status checks and callbacks. |
+| `reference` | string | Yes | IDC external batch reference. ZICB must preserve this value for status checks. |
 | `count` | number | Yes | Number of transactions in the batch. Current integration sends `1`. |
 | `region_code` | string | Yes | ZICB-approved region code for the configured profile. |
 | `total_amount` | number | Yes | Total batch amount. Must equal the sum of transaction amounts. |
@@ -493,8 +493,8 @@ POST /api/v1/bank/internal-ft/callback
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `reference` | string | Yes | Must match the submitted batch `reference`. |
-| `prcn_number` | string | Yes | Must match the submitted transaction `prcn_number`. |
+| `reference` | string | Optional | Retained for traceability. |
+| `prcn_number` | string | Yes | Must match the submitted transaction `prcn_number` on the original payment channel. |
 | `status_code` | number | Yes | `200` for disbursed, `400` for failed. |
 | `bankRef` | string | Required when `status_code` is `200` | ZICB bank reference for the completed payment. |
 | `message` | string | Optional | ZICB status message. |
@@ -524,7 +524,7 @@ POST /api/v1/bank/internal-ft/callback
 ```json
 {
   "error": "validation_error",
-  "message": "reference is required and cannot be empty"
+  "message": "prcn_number is required and cannot be empty"
 }
 ```
 
@@ -545,7 +545,7 @@ ZICB must preserve and return the following values exactly as received from IDC.
 
 | IDC Field | Where ZICB Receives It | Where ZICB Must Return It |
 | --- | --- | --- |
-| `reference` | Payment submission batch | Transaction status `ext_batch_ref_no` and callback `reference` |
+| `reference` | Payment submission batch | Transaction status `ext_batch_ref_no` |
 | `prcn_number` | Payment submission transaction item | Transaction status item and callback `prcn_number` |
 
 ZICB should not transform, truncate, regenerate, or replace these references.
