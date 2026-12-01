@@ -42,13 +42,13 @@ Authorization: Bearer <callback-bearer-token>
 
 | Field | Type | Requirement |
 | --- | --- | --- |
-| `reference` | String | Required. Use the original submitted batch reference. |
+| `reference` | String | Optional. Retained with the callback for traceability. |
 | `prcn_number` | String | Required. Use the original PRCN of the submitted item. |
 | `status_code` | Number | Required. Use `200` for disbursed or `400` for failed. |
 | `bankRef` | String | Required for a disbursed outcome. Use the ZICB-issued settlement reference. |
 | `message` | String | Optional. For a failure, provide the specific reason when available. |
 
-The portal matches the transaction using the channel, `reference`, and `prcn_number`. Preserve both identifiers exactly as submitted.
+The portal matches the transaction using the channel and `prcn_number`. Preserve the PRCN exactly as submitted.
 
 ### Disbursed transaction
 

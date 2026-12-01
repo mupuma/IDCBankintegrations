@@ -261,7 +261,19 @@ test('duplicate callbacks and retried reports are durably deduplicated', async (
   const body = { reference: work.batch.reference, prcn_number: work.batch.transactions[0].prcn_number, status_code: 200, bankRef: 'BANK1' };
   await f.ledger.receiveH2hCallback('RTGS', body);
   await assert.rejects(f.ledger.receiveH2hCallback('RTGS', body), error => error.status === 409);
+  await assert.rejects(f.ledger.receiveH2hCallback('RTGS', { ...body, reference: 'BANK1' }), error => error.status === 409);
   assert.equal(f.payments.get(work.queueId).state, 'paid');
+});
+test('callback matches the PRCN on the submitted channel when the bank echoes its own reference', async () => {
+  const f = fixture(); await f.ledger.enqueueH2h(f.payment, 'SOURCE'); const work = await f.ledger.claimH2hWork();
+  const body = { reference: 'BANK1', prcn_number: work.batch.transactions[0].prcn_number, status_code: 200, bankRef: 'BANK1', message: null };
+  await assert.rejects(f.ledger.receiveH2hCallback('DDACC', body), { status: 404 });
+  await assert.rejects(f.ledger.receiveH2hCallback('RTGS', { ...body, prcn_number: 'UNKNOWN' }), { status: 404 });
+  await f.ledger.receiveH2hCallback('RTGS', body);
+  assert.equal(f.payments.get(work.queueId).state, 'paid');
+  const response = JSON.parse(f.queue.get(work.queueId).responsePayload);
+  assert.equal(response.reference, work.batch.reference);
+  assert.deepEqual(response.bankCallback, body);
 });
 test('conflicting outcomes hold the payment for review and prevent accounting', async () => {
   const f = fixture(); await f.ledger.enqueueH2h(f.payment, 'SOURCE'); const work = await f.ledger.claimH2hWork();

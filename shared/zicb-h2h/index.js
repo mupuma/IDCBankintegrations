@@ -152,7 +152,7 @@ function statusOutcome(body, batch, channel) {
 function callbackErrors(body) {
   if (!body || typeof body !== 'object') return ['Callback body is required'];
   const errors = [];
-  for (const field of ['reference', 'prcn_number']) if (typeof body[field] !== 'string' || !body[field].trim()) errors.push(`${field} is required and cannot be empty`);
+  if (typeof body.prcn_number !== 'string' || !body.prcn_number.trim()) errors.push('prcn_number is required and cannot be empty');
   if (![200, 400].includes(body.status_code)) errors.push('status_code must be 200 (DISBURSED) or 400 (FAILED)');
   if (body.status_code === 200 && (typeof body.bankRef !== 'string' || !body.bankRef.trim())) errors.push('bankRef is required when status_code is 200');
   return errors;
