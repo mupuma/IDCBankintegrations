@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import TransactionHealth from '@/app/components/TransactionHealth';
 import type { BankQueueItem } from '@/app/lib/bankQueue';
 import { bankResponseReferences } from '@/app/lib/bankResponseDetails';
@@ -22,30 +22,47 @@ function Detail({ label, value, mono = false }: { label: string; value: ReactNod
   return <div className="min-w-0"><dt className="text-xs font-medium text-slate-500">{label}</dt>
     <dd className={`mt-1 break-words text-sm font-semibold leading-6 text-slate-900 ${mono ? 'select-all font-mono [overflow-wrap:anywhere]' : ''}`}><Value>{value}</Value></dd></div>;
 }
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+function Section({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
+  return <section id={id} tabIndex={id ? -1 : undefined} className="min-w-0 scroll-mt-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
     <h3 className="mb-4 text-sm font-bold text-slate-900">{title}</h3>{children}</section>;
 }
-function SavedFields({ value, depth = 0 }: { value: unknown; depth?: number }) {
+function hasSavedFields(value: unknown): value is Record<string, unknown> | unknown[] {
+  return value !== null && typeof value === 'object' && Object.keys(value).length > 0;
+}
+
+function SavedValue({ value }: { value: unknown }) {
   if (value === null || value === undefined || value === '') return <span className="text-slate-500">Not supplied</span>;
-  if (typeof value !== 'object') return <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{String(value)}</span>;
-  const entries = Object.entries(value);
-  if (!entries.length) return <span className="text-slate-500">No saved fields</span>;
-  return <dl className="divide-y divide-slate-200">{entries.map(([key, child]) => {
-    const nested = child !== null && typeof child === 'object';
-    return <div key={key} className="grid min-w-0 gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[minmax(110px,1fr)_minmax(0,2fr)] sm:gap-4">
-      <dt className="break-words text-xs font-semibold capitalize leading-6 text-slate-600">{Array.isArray(value) ? `Item ${Number(key) + 1}` : labelFor(key)}</dt>
-      <dd className="min-w-0 text-sm leading-6 text-slate-800">{nested ? <details open={depth < 1} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-        <summary className="cursor-pointer text-xs font-semibold text-blue-700">{Array.isArray(child) ? `${child.length} items` : 'View fields'}</summary>
-        <div className="mt-3"><SavedFields value={child} depth={depth + 1} /></div>
-      </details> : <SavedFields value={child} depth={depth + 1} />}</dd>
-    </div>;
-  })}</dl>;
+  if (typeof value === 'object') return <span className="text-slate-500">{Array.isArray(value) ? 'Empty list' : 'Empty object'}</span>;
+  return <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{String(value)}</span>;
+}
+
+function SavedFields({ value, path = [] }: { value: unknown; path?: string[] }) {
+  if (!hasSavedFields(value)) return <p className="text-sm text-slate-800"><SavedValue value={value} /></p>;
+
+  const fields: [string, unknown][] = [];
+  const nested: [string, unknown][] = [];
+  for (const entry of Object.entries(value)) {
+    (hasSavedFields(entry[1]) ? nested : fields).push(entry);
+  }
+  const fieldLabel = (key: string) => Array.isArray(value) ? `Item ${Number(key) + 1}` : labelFor(key);
+
+  // Render descendant groups at the same width as their parent.
+  return <>
+    {fields.length > 0 && <div className="min-w-0">
+      {path.length > 0 && <h4 className="mb-2 border-t border-slate-200 pt-3 text-sm font-semibold capitalize text-slate-700 [overflow-wrap:anywhere]">{path.join(' / ')}</h4>}
+      <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {fields.map(([key, child]) => <div key={key} className="min-w-0 rounded-lg bg-slate-50 px-3 py-2.5">
+          <dt className="text-xs font-semibold capitalize text-slate-600 [overflow-wrap:anywhere]">{fieldLabel(key)}</dt>
+          <dd className="mt-1 select-text text-sm leading-5 text-slate-900"><SavedValue value={child} /></dd>
+        </div>)}
+      </dl>
+    </div>}
+    {nested.map(([key, child]) => <SavedFields key={key} value={child} path={[...path, fieldLabel(key)]} />)}
+  </>;
 }
 
 export default function TransactionDetailsDialog({ item, onClose }: { item: BankQueueItem; onClose(): void }) {
-  const dialog = useRef<HTMLDialogElement>(null), headingId = useId(), tabId = useId();
-  const [view, setView] = useState<'overview' | 'saved'>('overview');
+  const dialog = useRef<HTMLDialogElement>(null), headingId = useId();
   useEffect(() => {
     const element = dialog.current;
     if (!element?.open) element?.showModal();
@@ -65,10 +82,17 @@ export default function TransactionDetailsDialog({ item, onClose }: { item: Bank
   const healthy = ['success', 'paid'].includes(item.status) && !item.lastError;
   const attention = ['failed', 'rejected', 'needs_review', 'unknown', 'partially_completed'].includes(item.status) || Boolean(item.lastError);
   const statusStyle = healthy ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : attention ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-blue-200 bg-blue-50 text-blue-800';
+  const { id: queueId, payment: savedPayment, response: savedResponse, ...metadata } = item;
+  const sections = [
+    ['overview', 'Overview'],
+    ['payment', 'Saved payment'],
+    ['response', 'Bank response'],
+    ['queue', 'Queue metadata'],
+  ];
 
   return <dialog ref={dialog} onCancel={onClose} onClick={event => { if (event.target === event.currentTarget) onClose(); }}
-    aria-labelledby={headingId} className="m-auto max-h-[92dvh] w-[min(1040px,96vw)] max-w-none overflow-hidden rounded-3xl border border-slate-200 bg-slate-50 p-0 text-slate-900 shadow-2xl outline-none backdrop:bg-slate-950/60 backdrop:backdrop-blur-sm [color-scheme:light]">
-    <div className="flex max-h-[92dvh] flex-col">
+    aria-labelledby={headingId} className="m-auto max-h-[94dvh] w-[min(1120px,96vw)] max-w-none overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 p-0 text-slate-900 shadow-2xl outline-none backdrop:bg-slate-950/60 [color-scheme:light]">
+    <div className="flex min-w-0 max-h-[94dvh] flex-col">
       <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 bg-white px-5 py-5 sm:px-8">
         <div className="flex min-w-0 items-start gap-3">
           <div className="hidden rounded-xl bg-blue-50 p-3 text-blue-700 sm:block" aria-hidden="true"><svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7}><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z" /><path d="M9 7h6M9 11h6M9 15h3" /></svg></div>
@@ -81,7 +105,7 @@ export default function TransactionDetailsDialog({ item, onClose }: { item: Bank
         </button>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-6 sm:px-8">
+      <div className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 py-4 sm:px-6">
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
           <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0"><p className="text-xs font-semibold text-slate-500">{bulk ? 'Batch amount' : 'Payment amount'}</p>
@@ -97,14 +121,19 @@ export default function TransactionDetailsDialog({ item, onClose }: { item: Bank
           </div>
         </section>
 
-        <div role="tablist" aria-label="Transaction information" className="my-5 flex gap-1 rounded-xl border border-slate-200 bg-slate-200/60 p-1">
-          {(['overview', 'saved'] as const).map(tab => <button key={tab} id={`${tabId}-${tab}`} role="tab" type="button" aria-selected={view === tab} aria-controls={`${tabId}-panel`} tabIndex={view === tab ? 0 : -1}
-            onKeyDown={event => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) { event.preventDefault(); const next = event.key === 'Home' ? 'overview' : event.key === 'End' ? 'saved' : tab === 'overview' ? 'saved' : 'overview'; setView(next); document.getElementById(`${tabId}-${next}`)?.focus(); } }}
-            onClick={() => setView(tab)} className={`flex-1 rounded-lg px-4 py-2.5 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-blue-600 ${view === tab ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:bg-white/60 hover:text-slate-900'}`}>{tab === 'overview' ? 'Overview' : 'All saved details'}</button>)}
-        </div>
+        <nav aria-label="Transaction detail sections" className="flex flex-wrap gap-2">
+          {sections.map(([key, title]) => <button key={key} type="button" aria-controls={`${headingId}-${key}`}
+            onClick={() => {
+              const section = document.getElementById(`${headingId}-${key}`);
+              section?.focus({ preventScroll: true });
+              section?.scrollIntoView({ block: 'start' });
+            }}
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-800 focus-visible:outline-2 focus-visible:outline-blue-600">
+            {title}
+          </button>)}
+        </nav>
 
-        <div role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${view}`}>
-          {view === 'overview' ? <div className="grid gap-4 md:grid-cols-2">
+        <div id={`${headingId}-overview`} tabIndex={-1} className="grid min-w-0 scroll-mt-4 gap-4 md:grid-cols-2">
             <Section title={bulk ? 'Batch information' : 'Beneficiary'}><dl className="grid gap-4 sm:grid-cols-2">
               <Detail label={bulk ? 'Batch name' : 'Account name'} value={payment.accountName || payment.name || payment.beneName || request.name || request.batchName} />
               <Detail label="Vendor ID" value={payment.vendorId || original.vendorId || request.vendorId} mono />
@@ -151,17 +180,14 @@ export default function TransactionDetailsDialog({ item, onClose }: { item: Bank
               <div className="sm:col-span-2"><Detail label="Address" value={[address.plotNo, address.streetName, address.town, payment.countryOfOrigin || original.countryOfOrigin].filter(Boolean).join(', ')} /></div>
               <Detail label="TPIN" value={payment.tpin || payment.tpIn || original.tpin} mono />
             </dl></Section>
-          </div> : <div className="space-y-4">
-            <p className="text-sm leading-6 text-slate-600">The complete saved records for this instruction, including any batch items and bank callback fields.</p>
-            <Section title="Saved payment"><SavedFields value={item.payment} /></Section>
-            <Section title="Saved bank response"><SavedFields value={item.response} /></Section>
-            <Section title="Queue metadata"><SavedFields value={{ queueId: item.id, paymentId: item.paymentId, bankCode: item.bankCode, sourceBank: item.sourceBank, status: item.status, attempts: item.attempts, lastError: item.lastError, createdAt: item.createdAt, processedAt: item.processedAt, updatedAt: item.updatedAt }} /></Section>
-          </div>}
         </div>
+        <Section id={`${headingId}-payment`} title="Saved payment"><div className="space-y-3"><SavedFields value={savedPayment} /></div></Section>
+        <Section id={`${headingId}-response`} title="Bank response"><div className="space-y-3"><SavedFields value={savedResponse} /></div></Section>
+        <Section id={`${headingId}-queue`} title="Queue metadata"><div className="space-y-3"><SavedFields value={{ queueId, ...metadata }} /></div></Section>
       </div>
 
       <footer className="flex shrink-0 flex-col gap-3 border-t border-slate-200 bg-white px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-8">
-        <p className="text-xs text-slate-500">All times shown in Africa/Johannesburg (UTC+2).</p>
+        <p className="text-xs text-slate-500">Overview times use Africa/Johannesburg (UTC+2).</p>
         <button type="button" onClick={onClose} className="rounded-xl bg-slate-900 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Done</button>
       </footer>
     </div>
