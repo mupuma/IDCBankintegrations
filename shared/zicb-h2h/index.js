@@ -106,10 +106,21 @@ function validateBatch(channel, batch, scale = 2) {
   try { if (units(batch.total_amount, scale) !== sum) errors.push('total_amount must exactly equal the sum of item amounts'); } catch (e) { errors.push(e.message); }
   return errors;
 }
+function bankValidationError(body) {
+  if (!['items_failed_validation', 'validation_error'].includes(body?.error) || !Array.isArray(body.info)) return undefined;
+  const messages = new Set();
+  for (const item of body.info) {
+    if (!Array.isArray(item?.errors)) continue;
+    for (const error of item.errors) {
+      if (typeof error?.message === 'string' && error.message.trim()) messages.add(error.message.trim());
+    }
+  }
+  return messages.size ? [...messages].join('; ') : undefined;
+}
 function submissionOutcome(httpStatus, body) {
   if (httpStatus === 202 && body && body.error === null && body.status === 201) return { state: 'accepted' };
   const code = typeof body?.error === 'string' ? body.error : '';
-  const error = typeof body?.message === 'string' ? body.message : typeof body?.error_description === 'string' ? body.error_description : code ? `Bank returned ${code} (HTTP ${httpStatus})` : `Unexpected bank response (HTTP ${httpStatus})`;
+  const error = bankValidationError(body) ?? (typeof body?.message === 'string' ? body.message : typeof body?.error_description === 'string' ? body.error_description : code ? `Bank returned ${code} (HTTP ${httpStatus})` : `Unexpected bank response (HTTP ${httpStatus})`);
   const details = { errorCode: code, items: body?.info, trackingNumber: body?.h2h_tracking_number };
   if (['duplicate_reference', 'duplicate_invoice_items'].includes(code)) return { state: 'unknown', error, details };
   if ([400, 401, 403, 422].includes(httpStatus) && ['invalid_client', 'invalid_token', 'permission_error', 'profile_permission_error', 'duplicate_prcn_numbers_in_request', 'items_failed_validation', 'validation_error'].includes(code)) return { state: 'rejected', error, details };
@@ -154,4 +165,4 @@ function mergeOutcome(current, incoming) {
   if (current === 'needs_review') return current; // Conflicts require explicit reconciliation review.
   return incoming;
 }
-module.exports = { CHANNELS, PATHS, channelFor, validDate, units, paymentErrors, buildBatch, validateBatch, submissionOutcome, itemOutcome, statusOutcome, callbackErrors, mergeOutcome };
+module.exports = { CHANNELS, PATHS, channelFor, validDate, units, paymentErrors, buildBatch, validateBatch, bankValidationError, submissionOutcome, itemOutcome, statusOutcome, callbackErrors, mergeOutcome };

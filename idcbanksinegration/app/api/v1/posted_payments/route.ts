@@ -28,6 +28,7 @@ import { sourceProfile } from '@/app/lib/zicb/config';
 import { terminalLog, terminalError } from '@/app/lib/terminalLog';
 import { isQueueSearchField, matchesQueueSearch } from '@/app/lib/queueSearch';
 import { collapsePaidAttempts } from '@/app/lib/paymentAttemptHistory';
+import { bankValidationError } from '../../../../../shared/zicb-h2h';
 
 import { APPROVAL_REJECTED, APPROVAL_RETURNED, AWAITING_APPROVAL, ApprovalError, preparePaymentApproval } from '@/app/lib/paymentApprovals';
 
@@ -651,6 +652,10 @@ function mapQueueRecordToItem(record: PaymentQueueRequest): BankQueueItem | null
       response = record.responsePayload;
     }
   }
+  const h2hResponse = response as { bankReport?: { details?: { bankResponse?: unknown } } } | undefined;
+  const validationError = record.bankCode === 'ZICB' && record.status === 'rejected'
+    ? bankValidationError(h2hResponse?.bankReport?.details?.bankResponse)
+    : undefined;
 
   return {
     id: record.queueId,
@@ -660,7 +665,7 @@ function mapQueueRecordToItem(record: PaymentQueueRequest): BankQueueItem | null
     payment,
     status: record.status as BankQueueItem['status'],
     attempts: record.attempts,
-    lastError: record.lastError ?? undefined,
+    lastError: validationError ?? record.lastError ?? undefined,
     response,
     dispatchWeekdays: record.dispatchWeekdays,
     dispatchNotBefore: record.dispatchNotBefore ? new Date(record.dispatchNotBefore).toISOString() : null,

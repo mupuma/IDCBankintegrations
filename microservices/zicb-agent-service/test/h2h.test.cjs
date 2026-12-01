@@ -13,6 +13,19 @@ const { handleBankCallback } = require('../src/h2hCallback.ts');
 const security = require('../../../idcbanksinegration/app/lib/zicb/security.ts');
 const { sourceProfile, reconcileDelay } = require('../../../idcbanksinegration/app/lib/zicb/config.ts');
 
+test('ZICB submission reports the field errors from the bank response', () => {
+  const summary = '1 prcn_numbers items has validation errors';
+  const fieldError = 'transaction_remarks must be at most 35 characters';
+  const response = {
+    error: 'items_failed_validation',
+    message: summary,
+    info: [{ errors: [{ message: fieldError }, { message: fieldError }, { message: ' ' }] }],
+  };
+  assert.equal(contract.bankValidationError(response), fieldError);
+  assert.equal(contract.submissionOutcome(422, response).error, fieldError);
+  assert.equal(contract.submissionOutcome(422, { ...response, info: [null, { errors: [null] }] }).error, summary);
+});
+
 test('automatic status polling defaults to one minute and preserves configured longer intervals', () => {
   const previous = process.env.ZICB_H2H_RECONCILE_MS;
   try {
