@@ -189,9 +189,9 @@ async function loadVenbanksByVendor(vendorIds: string[]) {
   return byVendor;
 }
 
-async function seedMissingVenbanksFromApven(vendorIds: string[], existingVenbanks: Map<string, SageRawRecord>) {
-  const missingVendorIds = vendorIds.filter((vendorId) => !existingVenbanks.has(vendorId));
-  if (!missingVendorIds.length) return 0;
+async function loadSageVendors(vendorIds: string[], existingVenbanks: Map<string, SageRawRecord>) {
+  const vendorNames = new Map<string, string>();
+  if (!vendorIds.length) return { seededVendorCount: 0, vendorNames };
 
   const vendors = await Apven.findAll({
     attributes: [
@@ -206,7 +206,7 @@ async function seedMissingVenbanksFromApven(vendorIds: string[], existingVenbank
     ],
     where: {
       vendorid: {
-        [Op.in]: missingVendorIds,
+        [Op.in]: vendorIds,
       },
     },
     raw: true,
@@ -215,9 +215,10 @@ async function seedMissingVenbanksFromApven(vendorIds: string[], existingVenbank
   let seeded = 0;
   for (const vendor of vendors) {
     const vendorId = trimString(getRawField(vendor, ['vendorid', 'VENDORID'], ''));
-    if (!vendorId || existingVenbanks.has(vendorId)) continue;
-
+    if (!vendorId) continue;
     const vendorName = trimString(getRawField(vendor, ['vendname', 'VENDNAME'], ''));
+    vendorNames.set(vendorId, vendorName);
+    if (existingVenbanks.has(vendorId)) continue;
     // Respect records intentionally removed in the portal. A payment refresh
     // must not resurrect a soft-deleted MySQL vendor bank record.
     if (await Venbank.findOne({ where: { vendorid: vendorId }, paranoid: false })) continue;
@@ -237,7 +238,7 @@ async function seedMissingVenbanksFromApven(vendorIds: string[], existingVenbank
     seeded += 1;
   }
 
-  return seeded;
+  return { seededVendorCount: seeded, vendorNames };
 }
 
 function normalizePayment(appym: SageRawRecord, bankDetails: VendorBankDetails, remarks: string): NormalizedPayment {
@@ -337,7 +338,7 @@ export async function POST(request: NextRequest) {
     );
 
     let venbankByVendor = await loadVenbanksByVendor(vendorIds);
-    const seededVendorCount = await seedMissingVenbanksFromApven(vendorIds, venbankByVendor);
+    const { seededVendorCount, vendorNames } = await loadSageVendors(vendorIds, venbankByVendor);
     if (seededVendorCount > 0) {
       venbankByVendor = await loadVenbanksByVendor(vendorIds);
     }
@@ -380,7 +381,7 @@ export async function POST(request: NextRequest) {
       const cntbtch = getRawField(appym, ['cntbtch', 'CNTBTCH'], '');
       const cntitem = getRawField(appym, ['cntitem', 'CNTITEM'], '');
       const remarks = aptcrMap.get(`${cntbtch}|${cntitem}`) || '';
-      return normalizePayment(appym, bankDetails, remarks);
+      return { ...normalizePayment(appym, bankDetails, remarks), vendorName: vendorNames.get(vendorId) };
     });
 
     return NextResponse.json({ success: true, data: enriched, seededVendorCount });

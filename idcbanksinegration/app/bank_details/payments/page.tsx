@@ -54,6 +54,7 @@ type QueueStatusRecord = {
 };
 
 interface EnrichedPayment extends PaymentsResponse {
+  vendorName?: string;
   bank: any;
   entries: any;
   paymentId: string;
@@ -508,19 +509,25 @@ export default function PaymentQueueDashboard() {
   const [processedLoading, setProcessedLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [paymentSearch, setPaymentSearch] = useState('');
+  const searchTerm = paymentSearch.trim().toLowerCase();
 
   const previewPayment = useMemo(
     () => payments.find((row) => row.paymentId === previewPaymentId) ?? null,
     [previewPaymentId, payments],
   );
 
-  const visiblePayments = useMemo(
-    () => payments.filter((payment) => {
+  const visiblePayments = useMemo(() => {
+    const normalizedAmount = searchTerm.replace(/[,\s]/g, '');
+    const amount = /^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(normalizedAmount) ? Number(normalizedAmount) : null;
+    return payments.filter(payment => {
       const posted = postedPayments[payment.paymentId];
-      return !posted || !BANK_PROCESSED_STATUSES.has(posted.status);
-    }),
-    [payments, postedPayments],
-  );
+      if (posted && BANK_PROCESSED_STATUSES.has(posted.status)) return false;
+      if (!searchTerm) return true;
+      return payment.amount === amount || [payment.vendorId, payment.vendorName, payment.accountName, payment.remarks, payment.bankName]
+        .some(value => value?.toLowerCase().includes(searchTerm));
+    });
+  }, [payments, postedPayments, searchTerm]);
   const totalPages = Math.max(1, Math.ceil(visiblePayments.length / pageSize));
   const effectivePage = Math.min(currentPage, totalPages);
   const pagedPayments = visiblePayments.slice((effectivePage - 1) * pageSize, effectivePage * pageSize);
@@ -1256,6 +1263,18 @@ export default function PaymentQueueDashboard() {
       </div>
 
       <div data-table-card className="mt-8 scroll-mt-20 bg-white rounded-xl shadow-sm border border-slate-200/80 overflow-hidden lg:scroll-mt-4">
+        <div className="border-b border-slate-200 px-4 py-4 sm:px-6">
+          <label className="block max-w-xl text-sm font-semibold text-slate-700">
+            Search payments
+            <input type="search" value={paymentSearch} placeholder="Vendor, description, amount, or bank name"
+              onChange={event => {
+                setPaymentSearch(event.target.value);
+                setCurrentPage(1);
+                setSelectedPaymentIds({});
+              }}
+              className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-normal focus:outline-2 focus:outline-blue-600" />
+          </label>
+        </div>
         <div data-table-scroll className="max-h-[70vh] overflow-auto">
           <table className="w-full text-left border-collapse">
             <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_0_rgb(226_232_240)]">
@@ -1280,7 +1299,7 @@ export default function PaymentQueueDashboard() {
               {visiblePayments.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-6 py-16 text-center text-sm font-semibold text-slate-400">
-                    No payment records found for the chosen date range.
+                    {searchTerm ? 'No payments match your search in the loaded date range.' : 'No payment records found for the chosen date range.'}
                   </td>
                 </tr>
               ) : (
