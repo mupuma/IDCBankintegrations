@@ -4,7 +4,8 @@ import { PERMISSIONS } from '@/app/lib/permissions';
 import { isAuthError, requirePermission } from '@/app/lib/rbac';
 import { sameSecret } from '@/app/lib/zicb/security';
 
-const { getRequestActivity, receiveAgentActivity, limit } = require('../../../../../shared/http-logging/requestActivity');
+const { getRequestActivity, receiveAgentActivity, isBankPayloadRequest, limit } = require('../../../../../shared/http-logging/requestActivity');
+const { sanitizeBankPayload } = require('../../../../../shared/http-logging');
 
 export async function GET(request: NextRequest) {
   const user = await requirePermission(request, PERMISSIONS.AUDIT_READ);
@@ -41,7 +42,9 @@ export async function POST(request: NextRequest) {
       || !Number.isSafeInteger(timestamp) || timestamp <= 0 || timestamp > 8640000000000000) {
       return new NextResponse(null, { status: 400 });
     }
-    requests.push({ id, method, path, status, durationMs, timestamp });
+    const payload = process.env.HTTP_LOG_BODIES !== 'false' && isBankPayloadRequest(method, path)
+      ? sanitizeBankPayload(item.payload) : undefined;
+    requests.push({ id, method, path, status, durationMs, timestamp, payload });
   }
   receiveAgentActivity(source, requests);
   return new NextResponse(null, { status: 204 });
