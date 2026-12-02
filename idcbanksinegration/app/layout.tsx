@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "IDCBank-Integration Portal",
-  description: "IDCBank-Integration Portal",
+  title: "Infratel Payments Portal",
+  description: "Infratel Payments Portal",
   icons: {
     icon: [{ url: "/infratel.png", type: "image/png" }],
     shortcut: [{ url: "/infratel.png", type: "image/png" }],
