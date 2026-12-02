@@ -11,13 +11,14 @@ const { load, applySqlUpdate } = require('../../zanaco-agent-service/test/helper
 function fixture() {
   const payments = new Map(), events = new Map(), reservations = new Map(), queue = new Map(), sequences = new Map();
   const unique = () => Object.assign(new Error('duplicate'), { name: 'SequelizeUniqueConstraintError' });
-  const ops = { lte: Symbol('lte'), or: Symbol('or'), and: Symbol('and'), in: Symbol('in') };
+  const ops = { lt: Symbol('lt'), lte: Symbol('lte'), or: Symbol('or'), and: Symbol('and'), in: Symbol('in') };
   const matches = (row, where) => Reflect.ownKeys(where).every(key => {
     const value = where[key];
     if (key === ops.or) return value.some(condition => matches(row, condition));
     if (key === ops.and) return value.every(condition => matches(row, condition));
     if (value && typeof value === 'object' && !(value instanceof Date)) {
       if (ops.lte in value) return row[key] != null && new Date(row[key]) <= value[ops.lte];
+      if (ops.lt in value) return row[key] != null && row[key] < value[ops.lt];
       if (ops.in in value) return value[ops.in].includes(row[key]);
     }
     return row[key] === value;
@@ -45,7 +46,11 @@ function fixture() {
       findByPk: async id => payments.get(id),
       findOne: async ({ where }) => [...payments.values()].find(row => matches(row, where)),
     },
-    ZicbH2hEvent: { create: async data => { if (events.has(data.eventId)) throw unique(); events.set(data.eventId, data); }, findByPk: async id => events.get(id) },
+    ZicbH2hEvent: {
+      create: async data => { if (events.has(data.eventId)) throw unique(); events.set(data.eventId, data); },
+      findByPk: async id => events.get(id),
+      count: async ({ where }) => [...events.values()].filter(row => matches(row, where)).length,
+    },
     PaymentDispatchReservation: { create: async data => { if (reservations.has(data.paymentKey)) throw unique(); reservations.set(data.paymentKey, data); } },
   };
   const mocks = {
@@ -79,7 +84,6 @@ test('accepted payments poll automatically, survive temporary failures, and upda
   for (const outcome of [
     { state: 'accepted', rawStatus: 'processing' },
     { state: 'unknown', error: 'Temporary bank status failure' },
-    { state: 'accepted', rawStatus: 'processing' },
     { state: 'paid', bankRef: 'BANK-FINAL', rawStatus: 'completed' },
   ]) {
     row.nextRun = new Date(0);
@@ -94,6 +98,54 @@ test('accepted payments poll automatically, survive temporary failures, and upda
   assert.equal(JSON.parse(row.document).accounting, 'not_required');
   assert.equal(JSON.parse(f.queue.get(row.queueId).responsePayload).bankRef, 'BANK-FINAL');
   assert.equal(f.queue.get(row.queueId).status, 'paid');
+});
+
+test('three status checks exhaust the budget, including historical checks and an expired lease', async () => {
+  const f = fixture();
+  await f.ledger.enqueueH2h(f.payment, 'SOURCE');
+  const submit = await f.ledger.claimH2hWork();
+  await f.ledger.reportH2hWork(submit.queueId, submit.leaseToken, { state: 'unknown' });
+  const row = f.payments.get(submit.queueId);
+
+  for (let i = 0; i < 2; i++) {
+    row.nextRun = new Date(0);
+    const poll = await f.ledger.claimH2hWork();
+    await f.ledger.reportH2hWork(poll.queueId, poll.leaseToken, { state: 'unknown' });
+  }
+  row.statusChecks = null; // A payment created before the counter was introduced.
+  row.nextRun = new Date(0);
+  assert.equal((await f.ledger.claimH2hWork()).action, 'reconcile');
+  assert.equal(row.statusChecks, 3);
+
+  row.leaseUntil = new Date(0);
+  row.nextRun = new Date(0);
+  assert.equal(await f.ledger.claimH2hWork(), null);
+  assert.equal(row.nextRun, null);
+  row.updatedAt = new Date(0);
+  assert.equal(await f.ledger.claimH2hWork(), null);
+  assert.equal(row.state, 'unknown');
+  await assert.rejects(f.ledger.recoverH2hInstruction(row.queueId, 'check_status', { LOCK: { UPDATE: 'UPDATE' } }),
+    /three bank-status checks have been used/);
+});
+
+test('the third inconclusive response clears the next poll and a later callback can settle the payment', async () => {
+  const f = fixture();
+  const { queueId, prcn_number } = await f.ledger.enqueueH2h(f.payment, 'SOURCE');
+  const submit = await f.ledger.claimH2hWork();
+  await f.ledger.reportH2hWork(queueId, submit.leaseToken, { state: 'accepted' });
+  const row = f.payments.get(queueId);
+  for (let i = 0; i < 3; i++) {
+    row.nextRun = new Date(0);
+    const poll = await f.ledger.claimH2hWork();
+    await f.ledger.reportH2hWork(queueId, poll.leaseToken, { state: 'unknown', error: 'Bank status unavailable' });
+  }
+  assert.equal(row.nextRun, null);
+  row.updatedAt = new Date(0);
+  assert.equal(await f.ledger.claimH2hWork(), null);
+  await f.ledger.receiveH2hCallback('RTGS', {
+    prcn_number, status_code: 200, bankRef: 'BANK-CALLBACK', ext_batch_ref_no: row.reference,
+  });
+  assert.equal(f.queue.get(queueId).status, 'paid');
 });
 
 test('manual accepted-payment status recovery immediately reconciles and applies the new bank outcome', async () => {

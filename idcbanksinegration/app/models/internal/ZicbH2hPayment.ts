@@ -20,6 +20,7 @@ export class ZicbH2hPayment extends Model {
   @Column(DataType.STRING(36)) declare leaseToken: string | null;
   @Column(DataType.DATE) declare leaseUntil: Date | null;
   @Column(DataType.DATE) declare nextRun: Date | null;
+  @Column(DataType.INTEGER) declare statusChecks: number | null;
 }
 
 @Table({ tableName: 'zicb_h2h_events', timestamps: true, underscored: true, updatedAt: false, indexes: [{ fields: ['queue_id'] }] })
