@@ -25,6 +25,10 @@ export async function processH2hWork(work: H2hWork, bank: Pick<H2hClient, 'submi
   throw lastError;
 }
 
+export class CallbackRejection extends Error {
+  constructor(public status: number, public code: string) { super(code); }
+}
+
 export class HttpWorkPortal implements WorkPortal {
   constructor(private base: string, private key: string, private transport: typeof fetch = fetch) {
     if (!base || !key) throw new Error('APP_API_URL and ZICB_H2H_AGENT_KEY are required');
@@ -41,6 +45,15 @@ export class HttpWorkPortal implements WorkPortal {
       throw new Error(`H2H portal ${path}: ${cause}; check APP_API_URL and portal connectivity from the agent host`);
     }
     if (!response.ok) {
+      if (path === 'callback' && (response.status === 404 || response.status === 409)) {
+        const rejection = await response.json().catch(() => null);
+        if (typeof rejection?.code === 'string') {
+          throw new CallbackRejection(response.status, rejection.code);
+        }
+        if (response.status === 409 && rejection?.error === 'Reference has already been processed') {
+          throw new CallbackRejection(409, 'duplicate_reference');
+        }
+      }
       const hint = response.status === 401 ? '; configure the same ZICB_H2H_AGENT_KEY in the portal and agent and restart both'
         : response.status === 404 ? '; check APP_API_URL points to the H2H portal deployment'
         : response.status === 409 ? '; the work lease changed; inspect the portal work logs'
