@@ -57,6 +57,16 @@ async function nextPrcn(transaction: Transaction): Promise<string> {
 }
 export class LedgerError extends Error { constructor(message: string, public status = 400) { super(message); } }
 
+const MAX_STATUS_CHECKS = 3;
+
+async function loadStatusChecks(row: ZicbH2hPayment, transaction: Transaction) {
+  // Older instructions already have an event for every status-check lease.
+  row.statusChecks ??= await ZicbH2hEvent.count({
+    where: { queueId: row.queueId, kind: 'reconcile_claimed' }, transaction,
+  });
+  return row.statusChecks;
+}
+
 async function event(row: ZicbH2hPayment, kind: string, payload: unknown, transaction: Transaction, eventId = randomUUID() as string) {
   await ZicbH2hEvent.create({ eventId, queueId: row.queueId, kind, payload: JSON.stringify(payload) }, { transaction });
 }
@@ -101,7 +111,7 @@ export async function enqueueH2h(payment: any, sourceBank: string, approval?: Qu
         accountingAttempts: 0, submissionAttempts: 0,
       };
       const row = await ZicbH2hPayment.create({ queueId, paymentKey: hash(paymentId), reference, prcn,
-        channel, state: status, document: JSON.stringify(doc), nextRun: approval ? null : new Date() }, { transaction });
+        channel, state: status, document: JSON.stringify(doc), statusChecks: 0, nextRun: approval ? null : new Date() }, { transaction });
       await PaymentQueueRequest.create({ queueId, paymentId, bankCode: 'ZICB', sourceBank,
         paymentPayload: JSON.stringify(doc.payment), ...approval, status, attempts: 0 }, { transaction });
       await event(row, 'created', { channel, reference, prcn, profileId: profile.profileId }, transaction);
@@ -131,6 +141,9 @@ export async function recoverH2hInstruction(queueId: string, action: 'check_stat
     throw new LedgerError('Sage posting is disabled; bank results are stored locally', 409);
   } else {
     if (['paid', 'queued'].includes(row.state)) throw new LedgerError('This payment does not require a bank-status check', 409);
+    if (await loadStatusChecks(row, transaction) >= MAX_STATUS_CHECKS) {
+      throw new LedgerError('The three bank-status checks have been used. Confirm the original payment with ZICB.', 409);
+    }
     doc.recoveryCheck = true;
     if (row.state === 'submitting') row.state = 'unknown';
   }
@@ -161,7 +174,7 @@ export async function createH2hRecoveryAttempt(payment: any, sourceBank: string,
     accountingAttempts: 0, submissionAttempts: 0, recoveryOf,
   };
   const row = await ZicbH2hPayment.create({ queueId, paymentKey: hash(identity), reference, prcn,
-    channel, state: status, document: JSON.stringify(doc), nextRun: approval ? null : new Date() }, { transaction });
+    channel, state: status, document: JSON.stringify(doc), statusChecks: 0, nextRun: approval ? null : new Date() }, { transaction });
   await PaymentQueueRequest.create({ queueId, paymentId: payment.paymentId, bankCode: 'ZICB', sourceBank,
     paymentPayload: JSON.stringify(doc.payment), ...approval, status, attempts: 0 }, { transaction });
   await event(row, 'recovery_created', { recoveryOf, reference, prcn }, transaction);
@@ -181,7 +194,8 @@ export async function claimH2hWork() {
           { nextRun: { [Op.lte]: now } },
           // Pick up older accepted/unknown instructions after an interval change
           // or missing schedule, while preserving active leases and terminal holds.
-          { state: { [Op.in]: ['accepted', 'unknown'] }, updatedAt: { [Op.lte]: overdue } },
+          { state: { [Op.in]: ['accepted', 'unknown'] }, updatedAt: { [Op.lte]: overdue },
+            [Op.or]: [{ statusChecks: null }, { statusChecks: { [Op.lt]: MAX_STATUS_CHECKS } }] },
         ] },
         { [Op.or]: [{ leaseUntil: null }, { leaseUntil: { [Op.lte]: now } }] },
       ] },
@@ -213,7 +227,17 @@ export async function claimH2hWork() {
       action = 'submit'; row.state = 'submitting'; doc.submissionAttempts += 1;
       doc.notSent = false; doc.notSentReason = undefined;
       doc.submittedAt = now.toISOString();
-    } else if (['accepted', 'unknown'].includes(row.state) || doc.recoveryCheck) { action = 'reconcile'; doc.recoveryCheck = false; }
+    } else if (['accepted', 'unknown'].includes(row.state) || doc.recoveryCheck) {
+      doc.recoveryCheck = false;
+      const checks = await loadStatusChecks(row, transaction);
+      if (checks >= MAX_STATUS_CHECKS) {
+        row.nextRun = null; row.leaseToken = null; row.leaseUntil = null;
+        await persist(row, doc, transaction);
+        return null;
+      }
+      row.statusChecks = checks + 1;
+      action = 'reconcile';
+    }
     else if (row.state === 'paid' && ['pending', 'retry', 'processing'].includes(doc.accounting)) {
       // Drain legacy accounting schedules without contacting Sage.
       doc.accounting = 'not_required'; doc.accountingError = undefined;
@@ -261,7 +285,8 @@ export async function reportH2hWork(queueId: string, leaseToken: string, outcome
     if (outcome.rawStatus) doc.rawStatus = outcome.rawStatus;
     doc.error = row.state === 'needs_review' ? outcome.error || 'Conflicting or unconfirmed bank outcome' : outcome.error;
     row.leaseToken = null; row.leaseUntil = null;
-    row.nextRun = ['accepted', 'unknown'].includes(row.state) ? new Date(Date.now() + reconcileDelay())
+    row.nextRun = ['accepted', 'unknown'].includes(row.state) && await loadStatusChecks(row, transaction) < MAX_STATUS_CHECKS
+      ? new Date(Date.now() + reconcileDelay())
       : null;
     await event(row, 'bank_report', outcome, transaction, reportId);
     await persist(row, doc, transaction, receivedAt);
