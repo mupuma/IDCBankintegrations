@@ -24,3 +24,4 @@ npm-debug.log*
 # Excluded microservices
 /microservices/zanaco-agent-service/
 /microservices/izb-agent-service/
+.request-activity/

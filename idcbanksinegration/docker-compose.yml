@@ -11,8 +11,11 @@ services:
       - zanaco-agent
     ports:
       - '3000:3000'
+    volumes:
+      - portal_request_activity:/var/lib/request-activity
     environment:
       - NODE_ENV=production
+      - REQUEST_ACTIVITY_SPOOL_DIR=/var/lib/request-activity
       - DB_HOST
       - DB_PORT
       - DB_USER
@@ -42,6 +45,7 @@ services:
       - '4001:4001'
     environment:
       - PORT=4001
+      - REQUEST_ACTIVITY_SPOOL_DIR=/data/request-activity
       - REDIS_HOST=redis
       - REDIS_PORT=6379
     volumes:
@@ -50,13 +54,17 @@ services:
 
   zanaco-agent:
     build:
-      context: ../microservices/zanaco-agent-service
+      context: ..
+      dockerfile: microservices/zanaco-agent-service/Dockerfile
     depends_on:
       - redis
     ports:
       - '4003:4003'
+    volumes:
+      - zanaco_request_activity:/var/lib/request-activity
     environment:
       - PORT=4003
+      - REQUEST_ACTIVITY_SPOOL_DIR=/var/lib/request-activity
       - REDIS_HOST=redis
       - REDIS_PORT=6379
       - APP_API_URL=http://web:3000
@@ -76,3 +84,5 @@ services:
 
 volumes:
   zicb_data:
+  portal_request_activity:
+  zanaco_request_activity:

@@ -2,6 +2,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const { once } = require('node:events');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { startActivitySpool } = require('../activitySpool');
 const { installHttpLogging, redact, safeUrl } = require('..');
 const { getRequestActivity, receiveAgentActivity, limit, recordIncoming, startAgentActivity } = require('../requestActivity');
 
@@ -121,7 +125,8 @@ test('request activity captures bank callback JSON on failures and omits credent
   const root = `http://127.0.0.1:${server.address().port}/api/v1/bank/other-bank-rtgs-ft`;
   const callback = await fetch(root + '/callback', {
     method: 'POST',
-    body: JSON.stringify({ prcn_number: 'INF-2026-00001', nested: { access_token: 'bank-token', password: 'bank-password' } }),
+    body: JSON.stringify({ prcn_number: 'INF-2026-00001', signature: 'keep-bank-signature', session_id: 'keep-bank-session',
+      nested: { access_token: 'bank-token', password: 'bank-password' } }),
   });
   await fetch(root + '/auth/token', {
     method: 'POST', body: JSON.stringify({ username: 'bank-user', password: 'bank-password' }),
@@ -130,7 +135,8 @@ test('request activity captures bank callback JSON on failures and omits credent
   const row = requests.find(item => item.id === callback.headers.get('x-correlation-id'));
   assert.equal(row.status, 503);
   assert.deepEqual(JSON.parse(row.payload), {
-    prcn_number: 'INF-2026-00001', nested: { access_token: '[REDACTED]', password: '[REDACTED]' },
+    prcn_number: 'INF-2026-00001', signature: 'keep-bank-signature', session_id: 'keep-bank-session',
+    nested: { access_token: '[REDACTED]', password: '[REDACTED]' },
   });
   assert.equal(requests.find(item => item.path.endsWith('/auth/token')).payload, undefined);
 });
@@ -145,17 +151,47 @@ test('ZICB reports a heartbeat to the portal using its existing agent credential
   process.env.APP_API_URL = 'https://portal.example/';
   process.env.ZICB_H2H_AGENT_KEY = 'fixture-agent-key';
   const calls = [];
-  const stop = startAgentActivity('zicb-agent', async (...args) => {
+  const spool = startAgentActivity('zicb-agent', async (...args) => {
     calls.push(args);
     return new Response(null, { status: 204 });
   });
-  t.after(stop);
+  t.after(spool.stop);
   assert.equal(calls.length, 1);
   const [url, request] = calls[0];
   assert.equal(url.toString(), 'https://portal.example/api/v1/request_activity');
   assert.equal(request.headers['x-request-activity-key'], 'fixture-agent-key');
   assert.equal(request.redirect, 'error');
   assert.equal(JSON.parse(request.body).source, 'ZICB');
+});
+
+test('unacknowledged request activity survives a restart and is removed after delivery', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'idc-request-activity-'));
+  const previous = process.env.REQUEST_ACTIVITY_SPOOL_DIR;
+  process.env.REQUEST_ACTIVITY_SPOOL_DIR = directory;
+  t.after(() => {
+    if (previous === undefined) delete process.env.REQUEST_ACTIVITY_SPOOL_DIR;
+    else process.env.REQUEST_ACTIVITY_SPOOL_DIR = previous;
+    for (const name of fs.readdirSync(directory)) fs.unlinkSync(path.join(directory, name));
+    fs.rmdirSync(directory);
+  });
+  const entry = { eventId: '6c4f5d41-e12b-41ee-a08d-8aff5d6d7758', timestamp: 1234567890000 };
+  const first = startActivitySpool(async () => assert.fail('Stopped spools do not deliver'), 1000);
+  first.record(entry);
+  first.stop();
+  assert.equal(fs.readdirSync(directory).length, 1);
+
+  const rejected = startActivitySpool(async rows => {
+    assert.deepEqual(rows, [entry]);
+    throw new Error('Simulated outage');
+  }, 1000);
+  await new Promise(resolve => setImmediate(resolve));
+  rejected.stop();
+  assert.equal(fs.readdirSync(directory).length, 1);
+
+  const restarted = startActivitySpool(async rows => assert.deepEqual(rows, [entry]), 1000);
+  await new Promise(resolve => setImmediate(resolve));
+  restarted.stop();
+  assert.deepEqual(fs.readdirSync(directory), []);
 });
 
 test('slow response logging is bounded and never consumes the application stream', async t => {

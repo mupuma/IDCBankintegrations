@@ -7,3 +7,5 @@
 **/*-db.json
 .git
 review-artifacts
+
+**/.request-activity

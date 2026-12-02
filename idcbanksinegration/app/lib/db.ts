@@ -5,7 +5,9 @@
 // import { PaymentQueueRequest } from '../models/internal/PaymentQueueRequest';
 // import { CashbookReceipt } from '../models/internal/CashbookReceipt';
 // import { ProcessedTransaction } from '../models/internal/Processed_transactions';
-// dotenv.config();
+// import { RequestActivity } from '../models/internal/RequestActivity';
+
+dotenv.config();
 // const host = process.env.DB_HOST ?? 'localhost';
 // const port = Number(process.env.DB_PORT ?? 3306);
 // const username = process.env.DB_USER ?? 'root';
@@ -76,11 +78,14 @@ import { ZicbH2hPayment, ZicbH2hEvent, PaymentDispatchReservation, ZicbPrcnSeque
 
 import { LoginOtpChallenge, LoginSmtpSettings } from '../models/internal/LoginOtp';
 
+import { RequestActivity } from '../models/internal/RequestActivity';
+
 dotenv.config();
 
 const INTERNAL_MODELS = [
   ApprovalWorkflow,
   LoginOtpChallenge,
+  RequestActivity,
   LoginSmtpSettings,
   VendorBankDetail,
   PaymentRecoveryAction,

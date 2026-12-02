@@ -1,5 +1,7 @@
 'use strict';
 
+const { randomUUID } = require('node:crypto');
+const { startActivitySpool } = require('./activitySpool');
 const feedPath = '/api/v1/request_activity';
 const limit = 100;
 const payloadLimit = 8192;
@@ -16,16 +18,18 @@ function isBankPayloadRequest(method, path) {
   return method === 'POST' && /^(?:\/api\/v1\/(?:bank\/(?:other-bank-(?:rtgs|ddacc)-ft|internal-ft)\/callback|zicb\/h2h\/callback|izb\/payment-status|payments\/(?:status|by_date)|postCBTxn)|\/v1\/api\/postCBTxn)$/i.test(path);
 }
 
-function recordIncoming(id, { method, url, status, durationMs }, complete, payload) {
+function recordIncoming(id, { method, url, status, durationMs }, complete, payload, persist) {
   const path = url.split('?')[0];
   if (!path.startsWith('/') || !/^[A-Z-]{1,24}$/.test(method || '')) return;
   if (path === feedPath || path.startsWith('/_next/') || path.startsWith('/__nextjs')) return;
   const safePath = path.replace(/[^\x21-\x7e]/g, '').slice(0, 400);
-  store.incoming.unshift({
-    id, method, path: safePath, status: complete && status >= 100 && status <= 599 ? status : null,
+  const entry = {
+    eventId: randomUUID(), id, method, path: safePath, status: complete && status >= 100 && status <= 599 ? status : null,
     durationMs: Math.max(0, durationMs), timestamp: Date.now(),
     ...(payload ? { payload } : {}),
-  });
+  };
+  if (persist) return persist(entry);
+  store.incoming.unshift(entry);
   if (store.incoming.length > limit) store.incoming.pop();
 }
 
@@ -41,22 +45,17 @@ function startAgentActivity(service, fetch) {
     url = new URL(portal.replace(/\/$/, '') + feedPath);
     if (!['http:', 'https:'].includes(url.protocol)) return;
   } catch { return; }
-  async function publish() {
-    try {
+  return startActivitySpool(async requests => {
       const response = await fetch(url, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-request-activity-key': key },
-        body: JSON.stringify({ source, requests: store.incoming }),
+        body: JSON.stringify({ source, requests }),
         signal: AbortSignal.timeout(5000),
         redirect: 'error',
       });
       await response.body?.cancel();
-    } catch { /* Activity reporting must never interrupt agent work. */ }
-  }
-  const timer = setInterval(publish, heartbeatMs);
-  timer.unref();
-  void publish();
-  return () => clearInterval(timer);
+      if (!response.ok) throw new Error('Portal did not acknowledge request activity');
+  }, heartbeatMs, true);
 }
 
 function receiveAgentActivity(source, requests) {
