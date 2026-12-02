@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { once } = require('node:events');
 const { installHttpLogging, redact, safeUrl } = require('..');
+const { getRequestActivity, receiveAgentActivity, limit, recordIncoming, startAgentActivity } = require('../requestActivity');
 
 test('redacts credentials recursively, in URLs, PEM text, XML and free-text echoes', () => {
   const body = { client_secret: 'secret1', nested: { accessToken: 'token1', password: 'pass1' }, account_number: '00123', message: 'Bearer abc123' };
@@ -48,7 +49,7 @@ test('logs real inbound webhook and outgoing native/fetch bodies without changin
   t.after(() => { portal.closeAllConnections(); portal.close(); });
   const payload = JSON.stringify({ prcn_number: 'IDC-2026-00001', account_number: '0012345', client_secret: 'body-secret' });
   const result = await new Promise((resolve, reject) => {
-    const req = http.request(`http://127.0.0.1:${portal.address().port}/webhooks/bank`, {
+    const req = http.request(`http://127.0.0.1:${portal.address().port}/webhooks/bank?filter=query-value`, {
       method: 'POST', headers: { 'content-type': 'application/json', 'x-correlation-id': 'TRACE-123', 'x-api-key': 'header-secret' },
     }, async res => {
       try { const chunks = []; for await (const chunk of res) chunks.push(chunk); resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString() }); }
@@ -61,6 +62,13 @@ test('logs real inbound webhook and outgoing native/fetch bodies without changin
   assert.equal(JSON.parse(result.body).access_token, 'response-secret'); // Redaction must not affect the real response.
   await new Promise(resolve => setTimeout(resolve, 50));
   const text = logs.join('\n');
+  const [portalActivity] = getRequestActivity([]);
+  const entry = portalActivity.requests.find(row => row.id === 'TRACE-123' && row.path === '/webhooks/bank');
+  assert.equal(entry.status, 422);
+  assert.equal(entry.method, 'POST');
+  for (const secret of ['query-value', 'body-secret', 'header-secret']) {
+    assert.ok(!JSON.stringify(entry).includes(secret));
+  }
   for (const secret of ['body-secret', 'request-secret', 'header-secret', 'cookie-secret', 'response-secret']) assert.equal(text.includes(secret), false, secret);
   for (const expected of ['INBOUND REQUEST BODY', 'INBOUND RESPONSE', 'OUTBOUND REQUEST', 'OUTBOUND RESPONSE', 'receiver_bic is invalid', 'IDC-2026-00001', 'BANK-123', 'TRACE-123', '0012345']) assert.ok(text.includes(expected), expected);
   assert.ok(!text.includes('body_capture_timeout'));
@@ -76,6 +84,51 @@ test('logs real inbound webhook and outgoing native/fetch bodies without changin
   // Transport failures still reject; no retry or payment replay is introduced.
   await assert.rejects(fetch('http://127.0.0.1:1/failure'));
   assert.ok(logs.some(line => line.includes('OUTBOUND ERROR')));
+});
+
+test('request activity stays bounded and only returns enabled agents with a recent heartbeat', () => {
+  for (let i = 0; i <= limit; i++) {
+    recordIncoming(String(i), { method: 'GET', url: '/health', status: 200, durationMs: 1 }, true);
+  }
+  const now = Date.now;
+  const current = now();
+  try {
+    Date.now = () => current - 46000;
+    receiveAgentActivity('IZB', []);
+    Date.now = () => current;
+    receiveAgentActivity('ZICB', []);
+    receiveAgentActivity('ZANACO', []);
+    const sources = getRequestActivity(['IZB', 'ZICB']);
+    assert.deepEqual(sources.map(item => item.source), ['Portal', 'ZICB']);
+    assert.equal(sources[0].requests.length, limit);
+    assert.equal(sources[0].requests[0].id, String(limit));
+    receiveAgentActivity('IZB', []);
+    assert.deepEqual(getRequestActivity(['IZB', 'ZICB', 'ZANACO']).map(item => item.source),
+      ['Portal', 'IZB', 'ZICB', 'ZANACO']);
+  } finally { Date.now = now; }
+});
+
+test('ZICB reports a heartbeat to the portal using its existing agent credentials', t => {
+  const previous = { APP_API_URL: process.env.APP_API_URL, ZICB_H2H_AGENT_KEY: process.env.ZICB_H2H_AGENT_KEY };
+  t.after(() => {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  });
+  process.env.APP_API_URL = 'https://portal.example/';
+  process.env.ZICB_H2H_AGENT_KEY = 'fixture-agent-key';
+  const calls = [];
+  const stop = startAgentActivity('zicb-agent', async (...args) => {
+    calls.push(args);
+    return new Response(null, { status: 204 });
+  });
+  t.after(stop);
+  assert.equal(calls.length, 1);
+  const [url, request] = calls[0];
+  assert.equal(url.toString(), 'https://portal.example/api/v1/request_activity');
+  assert.equal(request.headers['x-request-activity-key'], 'fixture-agent-key');
+  assert.equal(request.redirect, 'error');
+  assert.equal(JSON.parse(request.body).source, 'ZICB');
 });
 
 test('slow response logging is bounded and never consumes the application stream', async t => {

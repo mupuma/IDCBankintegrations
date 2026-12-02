@@ -4,9 +4,10 @@ const http = require('node:http');
 const https = require('node:https');
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { randomUUID } = require('node:crypto');
+const { feedPath, recordIncoming, startAgentActivity } = require('./requestActivity');
 const installed = Symbol.for('idc.httpLogging');
 const observed = Symbol('httpLoggingObserved');
-const sensitive = /password|passwd|secret|token|authorization|cookie|signature|privatekey|apikey|accesskey|agentkey|bankpull(?:api)?key|clientid|credential|session|csrf/i;
+const sensitive = /password|passwd|secret|token|authorization|cookie|signature|privatekey|apikey|accesskey|agentkey|requestactivitykey|bankpull(?:api)?key|clientid|credential|session|csrf/i;
 const normalize = value => String(value).replace(/[^a-z0-9]/gi, '');
 
 function redact(value, key = '') {
@@ -106,6 +107,7 @@ function installHttpLogging(service, options = {}) {
   const context = new AsyncLocalStorage();
   const sink = options.sink || (line => console.info(line));
   const restore = [];
+  const result = { enabled: true, uninstall() { for (const reset of restore.reverse()) reset(); delete globalThis[installed]; } };
   const validId = value => typeof value === 'string' && /^[a-z0-9._:-]{1,128}$/i.test(value);
   function log(direction, stage, id, metadata, headers = {}, body, state) {
     try {
@@ -146,16 +148,21 @@ function installHttpLogging(service, options = {}) {
     const id = validId(supplied) ? supplied : randomUUID();
     const started = Date.now();
     const metadata = { method: req.method, url: safeUrl(req.url || '/'), remoteAddress: req.socket?.remoteAddress };
-    const requestBody = capture(limit), responseBody = capture(limit);
     res.setHeader('x-correlation-id', id);
-    log('INBOUND', 'REQUEST', id, metadata, req.headers);
-    tapReadable(req, requestBody, state => log('INBOUND', 'REQUEST BODY', id, metadata, req.headers, requestBody, state), callback => context.run({ id }, callback));
-    tapWritable(res, responseBody);
+    const responseBody = options.activityOnly ? null : capture(limit);
+    if (responseBody) {
+      const requestBody = capture(limit);
+      log('INBOUND', 'REQUEST', id, metadata, req.headers);
+      tapReadable(req, requestBody, state => log('INBOUND', 'REQUEST BODY', id, metadata, req.headers, requestBody, state), callback => context.run({ id }, callback));
+      tapWritable(res, responseBody);
+    }
     let done = false;
     const finished = state => {
       if (done) return;
       done = true;
-      log('INBOUND', 'RESPONSE', id, { ...metadata, status: res.statusCode, durationMs: Date.now() - started }, res.getHeaders(), responseBody, state);
+      const details = { ...metadata, status: res.statusCode, durationMs: Date.now() - started };
+      recordIncoming(id, details, state === 'complete');
+      if (responseBody) log('INBOUND', 'RESPONSE', id, details, res.getHeaders(), responseBody, state);
     };
     res.once('finish', () => finished('complete'));
     res.once('close', () => finished(res.writableFinished ? 'complete' : 'connection_closed'));
@@ -166,7 +173,7 @@ function installHttpLogging(service, options = {}) {
     const own = Object.prototype.hasOwnProperty.call(proto, 'emit');
     const original = proto.emit;
     proto.emit = function (event, ...args) {
-      if (event === 'request' && args[0] && args[1] && !args[0][observed]) {
+      if (event === 'request' && args[0] && args[1] && !args[0][observed] && args[0].url?.split('?')[0] !== feedPath) {
         args[0][observed] = true;
         let id;
         try { id = incoming(args[0], args[1]); } catch { /* preserve the request */ }
@@ -175,6 +182,10 @@ function installHttpLogging(service, options = {}) {
       return Reflect.apply(original, this, [event, ...args]);
     };
     restore.push(() => { if (own) proto.emit = original; else delete proto.emit; });
+  }
+  if (options.activityOnly) {
+    globalThis[installed] = result;
+    return result;
   }
   for (const transport of [http, https]) {
     const original = transport.request;
@@ -210,6 +221,8 @@ function installHttpLogging(service, options = {}) {
     restore.push(() => { transport.request = original; transport.get = originalGet; });
   }
   const originalFetch = globalThis.fetch;
+  const stopActivity = startAgentActivity(service, originalFetch);
+  if (stopActivity) restore.push(stopActivity);
   if (originalFetch) {
     globalThis.fetch = async function (input, init) {
       const started = Date.now();
@@ -246,7 +259,6 @@ function installHttpLogging(service, options = {}) {
     };
     restore.push(() => { globalThis.fetch = originalFetch; });
   }
-  const result = { enabled: true, uninstall() { for (const reset of restore.reverse()) reset(); delete globalThis[installed]; } };
   globalThis[installed] = result;
   return result;
 }

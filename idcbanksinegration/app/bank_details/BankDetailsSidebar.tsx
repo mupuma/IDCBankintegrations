@@ -71,6 +71,16 @@ const adminNavItems: NavItem[] = [
   { name: 'Approval Workflows', href: '/bank_details/approval_workflows', permission: PERMISSIONS.USERS_MANAGE,
     icon: <span aria-hidden="true">?</span> },
   {
+    name: 'Request Activity',
+    href: '/bank_details/request_activity',
+    permission: PERMISSIONS.AUDIT_READ,
+    icon: (
+      <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12h4l3-7 4 14 3-7h4" />
+      </svg>
+    ),
+  },
+  {
     name: 'Audit Logs',
     href: '/bank_details/audit_logs',
     permission: PERMISSIONS.AUDIT_READ,
