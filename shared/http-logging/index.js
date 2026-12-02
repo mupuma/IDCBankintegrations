@@ -4,10 +4,10 @@ const http = require('node:http');
 const https = require('node:https');
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { randomUUID } = require('node:crypto');
-const { feedPath, recordIncoming, startAgentActivity } = require('./requestActivity');
+const { feedPath, payloadLimit, isBankPayloadRequest, recordIncoming, startAgentActivity } = require('./requestActivity');
 const installed = Symbol.for('idc.httpLogging');
 const observed = Symbol('httpLoggingObserved');
-const sensitive = /password|passwd|secret|token|authorization|cookie|signature|privatekey|apikey|accesskey|agentkey|requestactivitykey|bankpull(?:api)?key|clientid|credential|session|csrf/i;
+const sensitive = /password|passwd|passphrase|^pwd$|secret|token|authorization|cookie|signature|privatekey|apikey|accesskey|agentkey|requestactivitykey|bankpull(?:api)?key|clientid|credential|session|csrf/i;
 const normalize = value => String(value).replace(/[^a-z0-9]/gi, '');
 
 function redact(value, key = '') {
@@ -34,6 +34,16 @@ function safeUrl(value) {
     for (const key of url.searchParams.keys()) if (sensitive.test(normalize(key))) url.searchParams.set(key, '[REDACTED]');
     return redact(value.startsWith('/') ? url.pathname + url.search : url.toString());
   } catch { return '[invalid URL]'; }
+}
+
+function sanitizeBankPayload(text) {
+  if (typeof text !== 'string' || Buffer.byteLength(text) > payloadLimit) return;
+  try {
+    const body = JSON.parse(text);
+    if (!body || typeof body !== 'object') return;
+    const sanitized = JSON.stringify(redact(body));
+    if (Buffer.byteLength(sanitized) <= payloadLimit) return sanitized;
+  } catch { /* Incomplete or malformed bodies are omitted. */ }
 }
 
 function bodyText(buffer, headers, url, truncated) {
@@ -150,10 +160,22 @@ function installHttpLogging(service, options = {}) {
     const metadata = { method: req.method, url: safeUrl(req.url || '/'), remoteAddress: req.socket?.remoteAddress };
     res.setHeader('x-correlation-id', id);
     const responseBody = options.activityOnly ? null : capture(limit);
+    const bankBody = process.env.HTTP_LOG_BODIES !== 'false'
+      && isBankPayloadRequest(metadata.method, metadata.url.split('?')[0])
+      && (!req.headers['content-encoding'] || req.headers['content-encoding'] === 'identity')
+      ? capture(payloadLimit) : null;
+    let payload;
+    const requestBody = responseBody ? capture(limit) : null;
+    if (requestBody || bankBody) {
+      tapReadable(req, { add(chunk) { requestBody?.add(chunk); bankBody?.add(chunk); } }, state => {
+        if (bankBody && state === 'complete' && !bankBody.truncated) {
+          payload = sanitizeBankPayload(bankBody.buffer.toString('utf8'));
+        }
+        if (requestBody) log('INBOUND', 'REQUEST BODY', id, metadata, req.headers, requestBody, state);
+      }, callback => context.run({ id }, callback));
+    }
     if (responseBody) {
-      const requestBody = capture(limit);
       log('INBOUND', 'REQUEST', id, metadata, req.headers);
-      tapReadable(req, requestBody, state => log('INBOUND', 'REQUEST BODY', id, metadata, req.headers, requestBody, state), callback => context.run({ id }, callback));
       tapWritable(res, responseBody);
     }
     let done = false;
@@ -161,7 +183,7 @@ function installHttpLogging(service, options = {}) {
       if (done) return;
       done = true;
       const details = { ...metadata, status: res.statusCode, durationMs: Date.now() - started };
-      recordIncoming(id, details, state === 'complete');
+      recordIncoming(id, details, state === 'complete', payload);
       if (responseBody) log('INBOUND', 'RESPONSE', id, details, res.getHeaders(), responseBody, state);
     };
     res.once('finish', () => finished('complete'));
@@ -263,4 +285,4 @@ function installHttpLogging(service, options = {}) {
   return result;
 }
 
-module.exports = { installHttpLogging, redact, safeUrl };
+module.exports = { installHttpLogging, redact, safeUrl, sanitizeBankPayload };

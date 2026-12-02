@@ -9,6 +9,7 @@ interface RequestRow {
   status: number | null;
   durationMs: number;
   timestamp: number;
+  payload?: string;
 }
 
 interface Source {
@@ -76,7 +77,7 @@ export default function RequestActivityPage() {
             <table className="w-full text-left text-sm" aria-label={`${activeSource.source} requests`}>
               <thead className="bg-slate-50 text-slate-600">
                 <tr>
-                  {['Time', 'Method', 'Path', 'Status', 'Duration', 'Correlation ID'].map(label => (
+                  {['Time', 'Method', 'Path', 'Status', 'Duration', 'Correlation ID', 'Bank payload'].map(label => (
                     <th key={label} scope="col" className="px-4 py-3 font-medium">{label}</th>
                   ))}
                 </tr>
@@ -92,10 +93,20 @@ export default function RequestActivityPage() {
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 tabular-nums">{row.durationMs} ms</td>
                     <td className="break-all px-4 py-3 font-mono text-xs text-slate-600">{row.id}</td>
+                    <td className="px-4 py-3">
+                      {row.payload ? (
+                        <details>
+                          <summary className="cursor-pointer whitespace-nowrap font-medium text-blue-700">View payload</summary>
+                          <pre className="mt-2 max-h-80 min-w-56 max-w-sm overflow-auto rounded bg-slate-50 p-3 font-mono text-xs">
+                            {JSON.stringify(JSON.parse(row.payload), null, 2)}
+                          </pre>
+                        </details>
+                      ) : <span className="text-slate-400" aria-label="Payload unavailable">—</span>}
+                    </td>
                   </tr>
                 ))}
                 {activeSource.requests.length === 0 && (
-                  <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-500">No incoming requests recorded yet.</td></tr>
+                  <tr><td colSpan={7} className="px-4 py-10 text-center text-slate-500">No incoming requests recorded yet.</td></tr>
                 )}
               </tbody>
             </table>

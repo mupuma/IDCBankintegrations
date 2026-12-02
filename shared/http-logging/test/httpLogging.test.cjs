@@ -108,6 +108,33 @@ test('request activity stays bounded and only returns enabled agents with a rece
   } finally { Date.now = now; }
 });
 
+test('request activity captures bank callback JSON on failures and omits credentials and token exchanges', async t => {
+  const logging = installHttpLogging('test-service', { activityOnly: true });
+  const server = http.createServer(async (req, res) => {
+    for await (const chunk of req) { /* Consume the request as a callback handler would. */ }
+    res.writeHead(503);
+    res.end();
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { logging.uninstall(); server.closeAllConnections(); server.close(); });
+  const root = `http://127.0.0.1:${server.address().port}/api/v1/bank/other-bank-rtgs-ft`;
+  const callback = await fetch(root + '/callback', {
+    method: 'POST',
+    body: JSON.stringify({ prcn_number: 'INF-2026-00001', nested: { access_token: 'bank-token', password: 'bank-password' } }),
+  });
+  await fetch(root + '/auth/token', {
+    method: 'POST', body: JSON.stringify({ username: 'bank-user', password: 'bank-password' }),
+  });
+  const requests = getRequestActivity([])[0].requests;
+  const row = requests.find(item => item.id === callback.headers.get('x-correlation-id'));
+  assert.equal(row.status, 503);
+  assert.deepEqual(JSON.parse(row.payload), {
+    prcn_number: 'INF-2026-00001', nested: { access_token: '[REDACTED]', password: '[REDACTED]' },
+  });
+  assert.equal(requests.find(item => item.path.endsWith('/auth/token')).payload, undefined);
+});
+
 test('ZICB reports a heartbeat to the portal using its existing agent credentials', t => {
   const previous = { APP_API_URL: process.env.APP_API_URL, ZICB_H2H_AGENT_KEY: process.env.ZICB_H2H_AGENT_KEY };
   t.after(() => {
