@@ -1,6 +1,6 @@
 import { createHmac, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { getSequelize } from './db';
-import { LoginOtpChallenge } from '../models/internal/LoginOtp';
+import { LoginOtpChallenge, LoginSmtpSettings } from '../models/internal/LoginOtp';
 import { User } from '../models/internal/User';
 import { sendLoginEmail, type SmtpConfiguration } from './loginSmtp';
 
@@ -21,6 +21,8 @@ export async function issueLoginOtp(user: User, config: SmtpConfiguration) {
   const code = String(randomInt(1000000)).padStart(6, '0');
   const db = await getSequelize();
   const issued = await db.transaction(async transaction => {
+    const settings = await LoginSmtpSettings.findByPk(1, { transaction, lock: transaction.LOCK.SHARE });
+    if (!settings?.enabled) return false;
     const current = await User.findByPk(user.id, { transaction, lock: transaction.LOCK.UPDATE });
     if (!current?.isActive || current.email !== user.email || current.password !== user.password) return false;
     const previous = await LoginOtpChallenge.findByPk(user.id, { transaction });
@@ -45,6 +47,8 @@ export async function issueLoginOtp(user: User, config: SmtpConfiguration) {
 export async function verifyLoginOtp(username: string, challengeId: string, code: string) {
   const db = await getSequelize();
   return db.transaction(async transaction => {
+    const settings = await LoginSmtpSettings.findByPk(1, { transaction, lock: transaction.LOCK.SHARE });
+    if (!settings?.enabled) return null;
     const user = await User.findOne({ where: { username }, transaction, lock: transaction.LOCK.UPDATE });
     if (!user?.isActive || !user.email) return null;
     const challenge = await LoginOtpChallenge.findByPk(user.id, { transaction, lock: transaction.LOCK.UPDATE });

@@ -14,12 +14,15 @@ export async function POST(request: NextRequest) {
   await ensureDefaultAdmin();
   await connectDatabase();
 
-  const body = await request.json();
+  const body = await request.json().catch(() => null);
   const username = String(body?.username ?? '').trim();
   const password = String(body?.password ?? '');
 
   const settings = await LoginSmtpSettings.findByPk(1);
-  if (settings?.enabled && typeof body?.challengeId === 'string') {
+  if (typeof body?.challengeId === 'string') {
+    if (!settings?.enabled) {
+      return NextResponse.json({ error: 'Email verification is off. Start over to sign in.' }, { status: 409 });
+    }
     const code = typeof body.code === 'string' ? body.code : '';
     const user = /^\d{6}$/.test(code) && username
       ? await verifyLoginOtp(username, body.challengeId, code) : null;

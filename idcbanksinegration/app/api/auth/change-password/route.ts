@@ -5,6 +5,7 @@ import { connectDatabase, getSequelize } from '@/app/lib/db';
 import { loginResponse, PASSWORD_CHANGE_COOKIE, passwordVersion } from '@/app/lib/passwordSession';
 import { getSessionUser } from '@/app/lib/rbac';
 import { User } from '@/app/models/internal/User';
+import { LoginSmtpSettings } from '@/app/models/internal/LoginOtp';
 
 export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null);
@@ -22,6 +23,9 @@ export async function POST(request: NextRequest) {
   }
 
   await connectDatabase();
+  if (firstLogin && claims.emailOtp !== true && (await LoginSmtpSettings.findByPk(1))?.enabled) {
+    return NextResponse.json({ error: 'Email verification is required. Sign in again.' }, { status: 401 });
+  }
   const db = await getSequelize();
   const result = await db.transaction(async transaction => {
     const user = await User.findByPk(claims.sub, { transaction, lock: transaction.LOCK.UPDATE });

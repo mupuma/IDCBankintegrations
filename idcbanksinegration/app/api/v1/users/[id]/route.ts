@@ -7,6 +7,7 @@ import { isAuthError, requirePermission } from '@/app/lib/rbac';
 import { User } from '@/app/models/internal/User';
 
 import { normalizeEmail } from '@/app/lib/loginSmtp';
+import { LoginSmtpSettings } from '@/app/models/internal/LoginOtp';
 
 function serializeUser(user: User) {
   return {
@@ -68,6 +69,10 @@ export async function PUT(
     }
     user.isActive = isActive;
     changes.isActive = isActive;
+  }
+
+  if (user.isActive && !normalizeEmail(user.email) && (await LoginSmtpSettings.findByPk(1))?.enabled) {
+    return NextResponse.json({ error: 'Active accounts need a valid email address while sign-in codes are on.' }, { status: 400 });
   }
 
   await user.save();
