@@ -11,3 +11,21 @@ export class LoginSmtpSettings extends Model {
   @Column(DataType.BOOLEAN)
   declare enabled: boolean;
 }
+
+@Table({ tableName: 'login_otp_challenges', timestamps: false, underscored: true })
+export class LoginOtpChallenge extends Model {
+  @PrimaryKey @Column(DataType.BIGINT)
+  declare userId: number;
+
+  @Column(DataType.STRING(36))
+  declare challengeId: string;
+
+  @Column(DataType.STRING(64))
+  declare digest: string;
+
+  @Column(DataType.DATE)
+  declare issuedAt: Date;
+
+  @Column(DataType.INTEGER)
+  declare attempts: number;
+}

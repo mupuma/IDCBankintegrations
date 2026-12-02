@@ -5,6 +5,7 @@ import { logAuditEvent } from '@/app/lib/auditLog';
 import { PERMISSIONS, ROLES, ROLE_LABELS, normalizeRole } from '@/app/lib/permissions';
 import { isAuthError, requirePermission } from '@/app/lib/rbac';
 import { normalizeEmail } from '@/app/lib/loginSmtp';
+import { LoginSmtpSettings } from '@/app/models/internal/LoginOtp';
 import { User } from '@/app/models/internal/User';
 
 function serializeUser(user: User) {
@@ -70,6 +71,10 @@ export async function PUT(
     }
     user.isActive = isActive;
     changes.isActive = isActive;
+  }
+
+  if (user.isActive && !normalizeEmail(user.email) && (await LoginSmtpSettings.findByPk(1))?.enabled) {
+    return NextResponse.json({ error: 'Active accounts need a valid email address while sign-in codes are on.' }, { status: 400 });
   }
 
   await user.save();

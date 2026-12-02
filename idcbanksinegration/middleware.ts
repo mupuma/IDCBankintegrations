@@ -33,6 +33,7 @@ export async function middleware(request: NextRequest) {
         username: payload.username,
         role: payload.role,
         passwordVersion: payload.passwordVersion,
+        emailOtp: payload.emailOtp === true,
       }),
       sessionCookieOptions(getSessionMaxAgeSeconds()),
     );

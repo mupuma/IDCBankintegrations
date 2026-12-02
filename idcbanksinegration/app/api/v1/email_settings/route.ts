@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { logAuditEvent } from '@/app/lib/auditLog';
+import { getSequelize } from '@/app/lib/db';
 import { encryptSmtpPassword, hasSmtpEncryptionKey, normalizeEmail, sendLoginEmail, type SmtpConfiguration } from '@/app/lib/loginSmtp';
 import { PERMISSIONS } from '@/app/lib/permissions';
 import { isAuthError, requirePermission } from '@/app/lib/rbac';
-import { LoginSmtpSettings } from '@/app/models/internal/LoginOtp';
+import { clearSessionCookieOptions } from '@/app/lib/sessionCookie';
+import { LoginOtpChallenge, LoginSmtpSettings } from '@/app/models/internal/LoginOtp';
 import { User } from '@/app/models/internal/User';
 
 export async function GET(request: NextRequest) {
@@ -13,11 +15,72 @@ export async function GET(request: NextRequest) {
   const settings = await LoginSmtpSettings.findByPk(1);
   const configuration = settings ? JSON.parse(settings.configuration) as SmtpConfiguration : null;
   return NextResponse.json({
+    enabled: settings?.enabled ?? false,
     configuration: configuration && {
       host: configuration.host, port: configuration.port, mode: configuration.mode,
       username: configuration.username, sender: configuration.sender,
     },
   });
+}
+
+export async function PATCH(request: NextRequest) {
+  const admin = await requirePermission(request, PERMISSIONS.USERS_MANAGE);
+  if (isAuthError(admin)) return admin;
+
+  const body = await request.json().catch(() => null);
+  const enabled = body?.enabled;
+  if (typeof enabled !== 'boolean') {
+    return NextResponse.json({ error: 'Choose whether to require email codes at sign-in.' }, { status: 400 });
+  }
+
+  const saved = await LoginSmtpSettings.findByPk(1);
+  if (!saved && enabled) {
+    return NextResponse.json({ error: 'Save SMTP settings before turning on email codes.' }, { status: 409 });
+  }
+  if ((saved?.enabled ?? false) === enabled) return NextResponse.json({ enabled });
+
+  if (enabled) {
+    const user = await User.findByPk(admin.id);
+    const email = normalizeEmail(user?.email);
+    if (!email) {
+      return NextResponse.json({ error: 'Add an email address to your account first.' }, { status: 409 });
+    }
+    try {
+      await sendLoginEmail(JSON.parse(saved!.configuration) as SmtpConfiguration, email,
+        'IDC portal email verification test', 'The portal can send sign-in codes using these settings.');
+    } catch {
+      return NextResponse.json({ error: 'Unable to send a test email using the saved SMTP settings.' }, { status: 422 });
+    }
+  }
+
+  const db = await getSequelize();
+  const result = await db.transaction(async transaction => {
+    const settings = await LoginSmtpSettings.findByPk(1, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!settings || (enabled && settings.configuration !== saved?.configuration)) {
+      return { error: 'SMTP settings changed. Reload Email Settings and try again.' };
+    }
+    if (settings.enabled === enabled) return { changed: false };
+    if (enabled) {
+      const activeUsers = await User.findAll({ where: { isActive: true }, attributes: ['email'], transaction });
+      if (activeUsers.some(user => !normalizeEmail(user.email))) {
+        return { error: 'Add a valid email address to every active account before turning on email codes.' };
+      }
+    }
+    await LoginOtpChallenge.destroy({ where: {}, transaction });
+    await settings.update({ enabled }, { transaction });
+    return { changed: true };
+  });
+  if (result.error) return NextResponse.json({ error: result.error }, { status: 409 });
+
+  if (result.changed) {
+    await logAuditEvent({
+      userId: admin.id, username: admin.username, action: enabled ? 'LOGIN_OTP_ENABLED' : 'LOGIN_OTP_DISABLED',
+      resourceType: 'auth', summary: `Email sign-in codes turned ${enabled ? 'on' : 'off'}.`, request,
+    });
+  }
+  const response = NextResponse.json({ enabled });
+  if (enabled) response.cookies.set('session', '', clearSessionCookieOptions());
+  return response;
 }
 
 export async function POST(request: NextRequest) {

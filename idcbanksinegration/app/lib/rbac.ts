@@ -5,6 +5,7 @@ import { passwordVersion } from './passwordSession';
 import { connectDatabase } from './db';
 import { logAuditEvent } from './auditLog';
 import { User } from '../models/internal/User';
+import { LoginSmtpSettings } from '../models/internal/LoginOtp';
 import {
   getPermissionsForRole,
   roleHasPermission,
@@ -42,6 +43,7 @@ export async function getSessionUser(request: NextRequest): Promise<SessionUser 
 
   try {
     await connectDatabase();
+    if (payload?.emailOtp !== true && (await LoginSmtpSettings.findByPk(1))?.enabled) return null;
     const user = await User.findByPk(fromToken.id);
     if (!user?.isActive || user.mustChangePassword || payload?.passwordVersion !== passwordVersion(user.password)) return null;
     const role = user.role ?? 'VIEWER';
