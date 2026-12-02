@@ -506,6 +506,18 @@ test('agent validates bank callback and forwards it to the portal ledger', async
   assert.equal(result.status, 200);
   assert.deepEqual(forwarded, { channel: 'RTGS', payload: body });
   assert.equal((await handleBankCallback({ path: '/callback', channel: 'RTGS', auth: false }, {}, body, { callback: async () => {} })).status, 401);
+  for (const [status, code, expected] of [
+    [404, 'callback_payment_not_found', 404],
+    [409, 'callback_reference_conflict', 409],
+    [409, 'duplicate_reference', 409],
+    [503, 'database_unavailable', 503],
+  ]) {
+    const portal = new HttpWorkPortal('http://portal.test', 'private-key', async () => Response.json({ code }, { status }));
+    const error = await handleBankCallback({ path: '/callback', channel: 'RTGS', auth: false },
+      { authorization: `Bearer ${auth.body.token}` }, body, portal);
+    assert.equal(error.status, expected);
+    assert.equal(error.body.error, status === 503 ? 'callback_error' : code);
+  }
 });
 
 

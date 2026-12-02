@@ -16,6 +16,9 @@ export async function POST(request: NextRequest) {
     await receiveH2hCallback(channel, payload.body);
     return NextResponse.json({ success: true });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof LedgerError ? error.message : 'Unable to record callback' }, { status: error instanceof LedgerError ? error.status : 503 });
+    if (error instanceof LedgerError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
+    }
+    return NextResponse.json({ error: 'Unable to record callback' }, { status: 503 });
   }
 }

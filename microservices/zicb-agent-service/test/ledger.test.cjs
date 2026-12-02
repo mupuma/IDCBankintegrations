@@ -45,6 +45,7 @@ function fixture() {
       create: async data => { if ([...payments.values()].some(row => row.paymentKey === data.paymentKey)) throw unique(); const row = hydrate({ leaseToken: null, leaseUntil: null, ...data }); payments.set(data.queueId, row); return row; },
       findByPk: async id => payments.get(id),
       findOne: async ({ where }) => [...payments.values()].find(row => matches(row, where)),
+      findAll: async ({ where }) => [...payments.values()].filter(row => matches(row, where)),
     },
     ZicbH2hEvent: {
       create: async data => { if (events.has(data.eventId)) throw unique(); events.set(data.eventId, data); },
@@ -327,6 +328,32 @@ test('callback matches the PRCN on the submitted channel when the bank echoes it
   assert.equal(response.reference, work.batch.reference);
   assert.deepEqual(response.bankCallback, body);
 });
+test('callback can recover an unknown PRCN using the exact submitted batch reference on the same channel', async () => {
+  const f = fixture();
+  await f.ledger.enqueueH2h(f.payment, 'SOURCE');
+  const work = await f.ledger.claimH2hWork();
+  const body = { reference: work.batch.reference, prcn_number: 'JN-001-TEST124', status_code: 200, bankRef: '001HHRT252250043' };
+  await assert.rejects(f.ledger.receiveH2hCallback('DDACC', body), { status: 404 });
+  await f.ledger.receiveH2hCallback('RTGS', body);
+  const row = f.payments.get(work.queueId);
+  assert.equal(row.state, 'paid');
+  assert.equal(row.prcn, work.batch.transactions[0].prcn_number);
+  assert.deepEqual(JSON.parse(row.document).bankCallback, body);
+  await assert.rejects(f.ledger.receiveH2hCallback('RTGS', body), { code: 'duplicate_reference' });
+});
+
+test('a callback carrying identifiers for two payments changes neither', async () => {
+  const f = fixture();
+  await f.ledger.enqueueH2h(f.payment, 'SOURCE');
+  const first = await f.ledger.claimH2hWork();
+  await f.ledger.enqueueH2h({ ...f.payment, paymentId: 'SAGE-2' }, 'SOURCE');
+  const second = await f.ledger.claimH2hWork();
+  const body = { reference: first.batch.reference, prcn_number: second.batch.transactions[0].prcn_number, status_code: 200, bankRef: 'BANK1' };
+  await assert.rejects(f.ledger.receiveH2hCallback('RTGS', body), { code: 'callback_reference_conflict' });
+  assert.equal(f.payments.get(first.queueId).state, 'submitting');
+  assert.equal(f.payments.get(second.queueId).state, 'submitting');
+});
+
 test('conflicting outcomes hold the payment for review and prevent accounting', async () => {
   const f = fixture(); await f.ledger.enqueueH2h(f.payment, 'SOURCE'); const work = await f.ledger.claimH2hWork();
   const body = { reference: work.batch.reference, prcn_number: work.batch.transactions[0].prcn_number, status_code: 200, bankRef: 'BANK1' };

@@ -1,7 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Channel } from '../../../shared/zicb-h2h';
 import { callbackErrors } from '../../../shared/zicb-h2h';
-import type { WorkPortal } from './h2hRunner';
+import { CallbackRejection, type WorkPortal } from './h2hRunner';
 
 type CallbackRoute = { path: string; channel: Channel; auth: boolean };
 
@@ -66,8 +66,17 @@ export async function handleBankCallback(route: CallbackRoute, headers: Record<s
     await portal.callback(route.channel, body);
     return { status: 200, body: { status_code: 200, message: 'success' } };
   } catch (error) {
+    if (error instanceof CallbackRejection) {
+      const rejectionMessages: Record<string, string> = {
+        callback_payment_not_found: 'No submitted payment matches the callback on this channel',
+        callback_reference_conflict: 'The callback PRCN and batch reference identify different payments',
+        callback_payment_not_submitted: 'The payment has no recorded submission',
+        duplicate_reference: 'Reference has already been processed',
+      };
+      const message = rejectionMessages[error.code];
+      if (message) return { status: error.status, body: { error: error.code, message } };
+    }
     const message = error instanceof Error ? error.message : 'Unable to record callback';
-    const duplicate = /HTTP 409/.test(message);
-    return { status: duplicate ? 409 : 503, body: { error: duplicate ? 'duplicate_reference' : 'callback_error', message } };
+    return { status: 503, body: { error: 'callback_error', message } };
   }
 }

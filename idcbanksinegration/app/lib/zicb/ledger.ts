@@ -55,7 +55,9 @@ async function nextPrcn(transaction: Transaction): Promise<string> {
   await counter.save({ transaction });
   return `IDC-${year}-${String(counter.lastValue).padStart(5, '0')}`;
 }
-export class LedgerError extends Error { constructor(message: string, public status = 400) { super(message); } }
+export class LedgerError extends Error {
+  constructor(message: string, public status = 400, public code?: string) { super(message); }
+}
 
 const MAX_STATUS_CHECKS = 3;
 
@@ -300,13 +302,28 @@ export async function receiveH2hCallback(channel: Channel, body: any) {
   await connectDatabase();
   const db = await getSequelize();
   return db.transaction(async transaction => {
-    const row = await ZicbH2hPayment.findOne({ where: { prcn: body.prcn_number, channel }, transaction, lock: transaction.LOCK.UPDATE });
-    if (!row) throw new LedgerError('Unknown PRCN for this channel', 404);
+    const prcn = body.prcn_number.trim();
+    const reference = typeof body.reference === 'string' ? body.reference.trim() : '';
+    const candidates = await ZicbH2hPayment.findAll({
+      where: { [Op.or]: [{ prcn }, ...(reference ? [{ reference }] : [])] },
+      order: [['queueId', 'ASC']], transaction, lock: transaction.LOCK.UPDATE,
+    });
+    const byPrcn = candidates.find(candidate => candidate.prcn === prcn);
+    const byReference = candidates.find(candidate => candidate.reference === reference);
+    if (byPrcn && byReference && byPrcn.queueId !== byReference.queueId) {
+      throw new LedgerError('The callback PRCN and batch reference identify different payments', 409, 'callback_reference_conflict');
+    }
+    const row = byPrcn ?? byReference;
+    if (!row || row.channel !== channel) {
+      throw new LedgerError('No payment matches the callback PRCN or batch reference on this channel', 404, 'callback_payment_not_found');
+    }
     // Keep the original event key for callbacks that used the submitted batch reference.
     const id = hash(JSON.stringify([channel, row.reference, row.prcn, body.status_code, body.bankRef || '']));
-    if (await ZicbH2hEvent.findByPk(id, { transaction })) throw new LedgerError('Reference has already been processed', 409);
+    if (await ZicbH2hEvent.findByPk(id, { transaction })) throw new LedgerError('Reference has already been processed', 409, 'duplicate_reference');
     const doc = documentOf(row);
-    if (!doc.submittedAt) throw new LedgerError('Payment has not been submitted', 409);
+    if (!doc.submittedAt || doc.notSent) {
+      throw new LedgerError('Payment has not been submitted', 409, 'callback_payment_not_submitted');
+    }
     doc.bankCallback = body;
     doc.accounting = 'not_required'; doc.accountingError = undefined;
     row.state = mergeOutcome(row.state as State, body.status_code === 200 ? 'paid' : 'failed');
