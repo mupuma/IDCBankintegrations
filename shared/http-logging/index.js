@@ -5,6 +5,7 @@ const https = require('node:https');
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { randomUUID } = require('node:crypto');
 const { feedPath, payloadLimit, isBankPayloadRequest, recordIncoming, startAgentActivity } = require('./requestActivity');
+const { startActivitySpool } = require('./activitySpool');
 const installed = Symbol.for('idc.httpLogging');
 const observed = Symbol('httpLoggingObserved');
 const sensitive = /password|passwd|passphrase|^pwd$|secret|token|authorization|cookie|signature|privatekey|apikey|accesskey|agentkey|requestactivitykey|bankpull(?:api)?key|clientid|credential|session|csrf/i;
@@ -41,7 +42,13 @@ function sanitizeBankPayload(text) {
   try {
     const body = JSON.parse(text);
     if (!body || typeof body !== 'object') return;
-    const sanitized = JSON.stringify(redact(body));
+    const sanitized = JSON.stringify(body, (key, value) => {
+      if (/password|passwd|passphrase|^pwd$|token/i.test(normalize(key))) return '[REDACTED]';
+      if (typeof value !== 'string') return value;
+      return value.replace(/\b(Bearer|Basic)\s+[^\s"<>]+/gi, '$1 [REDACTED]')
+        .replace(/\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[REDACTED]')
+        .replace(/((?:password|passwd|pwd|[\w-]*token)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s&,}]+)/gi, '$1[REDACTED]');
+    });
     if (Buffer.byteLength(sanitized) <= payloadLimit) return sanitized;
   } catch { /* Incomplete or malformed bodies are omitted. */ }
 }
@@ -117,6 +124,9 @@ function installHttpLogging(service, options = {}) {
   const context = new AsyncLocalStorage();
   const sink = options.sink || (line => console.info(line));
   const restore = [];
+  const spool = options.persistActivity ? startActivitySpool(options.persistActivity, 1000)
+    : options.activityOnly ? null : startAgentActivity(service, globalThis.fetch);
+  if (spool) restore.push(spool.stop);
   const result = { enabled: true, uninstall() { for (const reset of restore.reverse()) reset(); delete globalThis[installed]; } };
   const validId = value => typeof value === 'string' && /^[a-z0-9._:-]{1,128}$/i.test(value);
   function log(direction, stage, id, metadata, headers = {}, body, state) {
@@ -183,7 +193,7 @@ function installHttpLogging(service, options = {}) {
       if (done) return;
       done = true;
       const details = { ...metadata, status: res.statusCode, durationMs: Date.now() - started };
-      recordIncoming(id, details, state === 'complete', payload);
+      recordIncoming(id, details, state === 'complete', payload, spool?.record);
       if (responseBody) log('INBOUND', 'RESPONSE', id, details, res.getHeaders(), responseBody, state);
     };
     res.once('finish', () => finished('complete'));
@@ -243,8 +253,6 @@ function installHttpLogging(service, options = {}) {
     restore.push(() => { transport.request = original; transport.get = originalGet; });
   }
   const originalFetch = globalThis.fetch;
-  const stopActivity = startAgentActivity(service, originalFetch);
-  if (stopActivity) restore.push(stopActivity);
   if (originalFetch) {
     globalThis.fetch = async function (input, init) {
       const started = Date.now();

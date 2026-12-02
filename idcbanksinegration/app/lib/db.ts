@@ -75,12 +75,14 @@ import { BACKFILL_PAYMENT_PROCESSED_AT_SQL } from './paymentProcessedAt';
 import { ZicbH2hPayment, ZicbH2hEvent, PaymentDispatchReservation, ZicbPrcnSequence } from '../models/internal/ZicbH2hPayment';
 
 import { LoginOtpChallenge, LoginSmtpSettings } from '../models/internal/LoginOtp';
+import { RequestActivity } from '../models/internal/RequestActivity';
 
 dotenv.config();
 
 const INTERNAL_MODELS = [
   LoginSmtpSettings,
   LoginOtpChallenge,
+  RequestActivity,
   ApprovalWorkflow,
   VendorBankDetail,
   PaymentRecoveryAction,

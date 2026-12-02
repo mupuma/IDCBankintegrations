@@ -21,3 +21,4 @@ review-*
 *.log
 npm-debug.log*
 
+.request-activity/
