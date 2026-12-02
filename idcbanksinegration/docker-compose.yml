@@ -54,8 +54,7 @@ services:
 
   zanaco-agent:
     build:
-      context: ..
-      dockerfile: microservices/zanaco-agent-service/Dockerfile
+      context: ../microservices/zanaco-agent-service
     depends_on:
       - redis
     ports:

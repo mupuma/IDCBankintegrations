@@ -5,9 +5,7 @@
 // import { PaymentQueueRequest } from '../models/internal/PaymentQueueRequest';
 // import { CashbookReceipt } from '../models/internal/CashbookReceipt';
 // import { ProcessedTransaction } from '../models/internal/Processed_transactions';
-// import { RequestActivity } from '../models/internal/RequestActivity';
-
-dotenv.config();
+// dotenv.config();
 // const host = process.env.DB_HOST ?? 'localhost';
 // const port = Number(process.env.DB_PORT ?? 3306);
 // const username = process.env.DB_USER ?? 'root';
