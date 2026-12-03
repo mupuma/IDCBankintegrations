@@ -46,6 +46,10 @@ function accountingFailure(error: unknown) {
     message: message.slice(0, 600) };
 }
 async function nextPrcn(transaction: Transaction): Promise<string> {
+  const prefix = process.env.ZICB_H2H_PRCN_PREFIX?.trim().toUpperCase() || 'IDC';
+  if (!/^[A-Z0-9]{1,12}$/.test(prefix)) {
+    throw new LedgerError('ZICB_H2H_PRCN_PREFIX must contain 1 to 12 letters or digits');
+  }
   const year = Number(new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'Africa/Johannesburg' }).format(new Date()));
   await ZicbPrcnSequence.findOrCreate({ where: { year }, defaults: { year, lastValue: 0 }, transaction });
   const counter = await ZicbPrcnSequence.findByPk(year, { transaction, lock: transaction.LOCK.UPDATE });
@@ -53,7 +57,7 @@ async function nextPrcn(transaction: Transaction): Promise<string> {
   if (counter.lastValue >= 99999) throw new LedgerError('Annual PRCN sequence exhausted; no payment was queued');
   counter.lastValue += 1;
   await counter.save({ transaction });
-  return `IDC-${year}-${String(counter.lastValue).padStart(5, '0')}`;
+  return `${prefix}-${year}-${String(counter.lastValue).padStart(5, '0')}`;
 }
 export class LedgerError extends Error {
   constructor(message: string, public status = 400, public code?: string) { super(message); }

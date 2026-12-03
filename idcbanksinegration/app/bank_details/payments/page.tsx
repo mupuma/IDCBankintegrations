@@ -5,6 +5,7 @@ import { paymentErrors } from '../../../../shared/zicb-h2h';
 import { useAdaptiveQueuePolling } from '@/app/lib/useAdaptiveQueuePolling';
 import { motion, AnimatePresence } from 'framer-motion';
 import Pagination from '@/app/components/Pagination';
+import { formatAmount } from '@/app/lib/formatAmount';
 import TransactionHealth from '@/app/components/TransactionHealth';
 import { bankResponseReferences } from '@/app/lib/bankResponseDetails';
 import { usePortalUser } from '@/app/lib/usePortalUser';
@@ -1249,6 +1250,17 @@ export default function PaymentQueueDashboard() {
             {bulkSubmitting ? 'Sending...' : `Send ${selectedPayments.length || ''}`.trim()}
           </button>
         </div>
+        <div className="mt-4 flex flex-wrap items-center gap-3 text-sm" role="status">
+          <span className="font-semibold text-slate-700"><span className="tabular-nums">{selectedPayments.length}</span> selected across all pages</span>
+          <button
+            type="button"
+            onClick={() => setSelectedPaymentIds({})}
+            disabled={!selectedPayments.length}
+            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          >
+            Clear selection
+          </button>
+        </div>
         <p className="mt-3 text-xs text-slate-600">Choose bulk bank, source account and transaction type, then click Validate selected to apply and check them across all selected pages. Leave bulk settings blank to validate existing row selections. Validation shows issues on each payment without sending it.</p>
         {bulkBank === 'IZB' ? (
           <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">
@@ -1284,6 +1296,7 @@ export default function PaymentQueueDashboard() {
                     type="checkbox"
                     checked={pagedPayments.length > 0 && pagedPayments.every((payment) => selectedPaymentIds[payment.paymentId])}
                     onChange={(event) => togglePageSelection(event.target.checked)}
+                    aria-label="Select all on this page"
                     className="h-4 w-4 rounded border-slate-300"
                   />
                 </th>
@@ -1346,12 +1359,12 @@ export default function PaymentQueueDashboard() {
                         <div className="text-[11px] text-slate-500 mt-1">Date: {formatDate(payment.transactionDate)}</div>
                       </td>
                       <td className="px-6 py-4 max-w-[220px]">
-                        <div className="text-sm font-bold text-slate-800 truncate">{payment.amount.toFixed(2)} {payment.currency}</div>
+                        <div className="text-sm font-bold tabular-nums text-slate-800 truncate">{formatAmount(payment.amount, payment.currency)}</div>
                         {paymentCurrency !== 'ZMW' ? (
                           <div className="mt-1 text-xs text-slate-500">
                             ZMW equivalent:{' '}
                             <span className="font-mono font-semibold text-slate-700">
-                              {paymentZmwEquivalent === null ? 'missing rate' : paymentZmwEquivalent.toFixed(2)}
+                              {paymentZmwEquivalent === null ? 'missing rate' : formatAmount(paymentZmwEquivalent)}
                             </span>
                           </div>
                         ) : null}
@@ -1501,7 +1514,7 @@ export default function PaymentQueueDashboard() {
                             <div className="font-semibold mb-1">{isAlreadyPosted ? 'Posted to bank' : 'Queue status'}:</div>
                             <div>Status: <span className="font-semibold">{queueStatus.status}</span></div>
                             {postedBank ? <div className="mt-1">Bank: <span className="font-semibold">{postedBank}</span></div> : null}
-                            {postedBank === 'IZB' ? <div className="mt-2">
+                            {(postedBank === 'IZB' || postedBank === 'ZICB') ? <div className="mt-2">
                               <span className="font-semibold">Bank references:</span>
                               {bankResponseReferences(bankQueueItems.find(item => item.paymentId === payment.paymentId)?.response).filter(ref => ref.label.startsWith('Bank')).map(ref => <div key={`${ref.label}:${ref.value}`} className="select-all break-all font-mono">{ref.value}</div>)}
                               {!bankResponseReferences(bankQueueItems.find(item => item.paymentId === payment.paymentId)?.response).some(ref => ref.label.startsWith('Bank')) ? <span className="ml-1">Not received</span> : null}
@@ -1529,12 +1542,12 @@ export default function PaymentQueueDashboard() {
         </div>
 
         <Pagination
-          page={currentPage}
+          page={effectivePage}
           pageSize={pageSize}
           total={visiblePayments.length}
           itemLabel="payments"
           onPageChange={setCurrentPage}
-          onPageSizeChange={setPageSize}
+          onPageSizeChange={(size) => { setPageSize(size); setCurrentPage(1); }}
         />
       </div>
 

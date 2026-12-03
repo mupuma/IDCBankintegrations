@@ -215,6 +215,22 @@ test('annual PRCN counter allocates unique sequential references for concurrent 
   assert.equal(f.reservations.size, 5);
 });
 
+test('a configured PRCN prefix keeps the existing annual sequence and stored references', async t => {
+  const previous = process.env.ZICB_H2H_PRCN_PREFIX;
+  t.after(() => {
+    if (previous === undefined) delete process.env.ZICB_H2H_PRCN_PREFIX;
+    else process.env.ZICB_H2H_PRCN_PREFIX = previous;
+  });
+  delete process.env.ZICB_H2H_PRCN_PREFIX;
+  const f = fixture();
+  const original = await f.ledger.enqueueH2h(f.payment, 'SOURCE');
+  process.env.ZICB_H2H_PRCN_PREFIX = 'INF';
+  const next = await f.ledger.enqueueH2h({ ...f.payment, paymentId: 'SAGE-2' }, 'SOURCE');
+  assert.match(original.prcn_number, /^IDC-\d{4}-00001$/);
+  assert.match(next.prcn_number, /^INF-\d{4}-00002$/);
+  assert.equal(f.payments.get(original.queueId).prcn, original.prcn_number);
+});
+
 test('confirmed never-sent recovery requeues the original reference and refuses active or paid instructions', async () => {
   const f = fixture();
   await f.ledger.enqueueH2h(f.payment, 'SOURCE');

@@ -110,7 +110,9 @@ function paymentPageFixture() {
     '@/app/lib/permissions': { PERMISSIONS: { PAYMENTS_POST: 'post' } },
     '@/app/lib/useAdaptiveQueuePolling': { useAdaptiveQueuePolling: () => ({ refresh: async () => {} }) },
     '@/app/lib/bankResponseDetails': { bankResponseReferences: () => [] },
+    '@/app/components/Pagination': { __esModule: true, default: () => null },
     '@/app/components/TransactionHealth': { __esModule: true, default: () => null },
+    '@/app/lib/formatAmount': load('idcbanksinegration/app/lib/formatAmount.ts'),
     '@/app/lib/enabledBanks': { BANK_CODES: ['ZICB', 'IZB', 'ZANACO'] },
     '@/app/lib/banks/payloadBuilders': {},
   };
