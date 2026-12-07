@@ -510,6 +510,7 @@ export default function PaymentQueueDashboard() {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [paymentSearch, setPaymentSearch] = useState('');
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState<'all' | 'processed' | 'unprocessed'>('all');
   const searchTerm = paymentSearch.trim().toLowerCase();
 
   const previewPayment = useMemo(
@@ -521,11 +522,27 @@ export default function PaymentQueueDashboard() {
     const normalizedAmount = searchTerm.replace(/[,\s]/g, '');
     const amount = /^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(normalizedAmount) ? Number(normalizedAmount) : null;
     return payments.filter(payment => {
+      const posted = postedPayments[payment.paymentId];
+      const isProcessed = posted?.status === 'success' || posted?.status === 'paid';
+      if (paymentStatusFilter === 'processed' && !isProcessed) return false;
+      if (paymentStatusFilter === 'unprocessed' && isProcessed) return false;
       if (!searchTerm) return true;
-      return payment.amount === amount || [payment.vendorId, payment.vendorName, payment.accountName, payment.remarks, payment.bankName]
-        .some(value => value?.toLowerCase().includes(searchTerm));
+
+      return Number(payment.amount) === amount || [
+        payment.vendorId,
+        payment.vendorName,
+        payment.accountName,
+        payment.remarks,
+        payment.bankName,
+        posted?.bankCode,
+        payment.transactionId,
+        payment.transactionReference,
+        payment.paymentId,
+        payment.accountNumber,
+        formatAmount(payment.amount, payment.currency),
+      ].some(value => String(value ?? '').toLowerCase().includes(searchTerm));
     });
-  }, [payments, searchTerm]);
+  }, [payments, postedPayments, paymentStatusFilter, searchTerm]);
   const totalPages = Math.max(1, Math.ceil(visiblePayments.length / pageSize));
   const effectivePage = Math.min(currentPage, totalPages);
   const pagedPayments = visiblePayments.slice((effectivePage - 1) * pageSize, effectivePage * pageSize);
@@ -1262,13 +1279,30 @@ export default function PaymentQueueDashboard() {
         <div className="border-b border-slate-200 px-4 py-4 sm:px-6">
           <label className="block max-w-xl text-sm font-semibold text-slate-700">
             Search payments
-            <input type="search" value={paymentSearch} placeholder="Vendor, description, amount, or bank name"
+            <input type="search" value={paymentSearch} placeholder="Vendor, reference, amount, or bank"
               onChange={event => {
                 setPaymentSearch(event.target.value);
                 setCurrentPage(1);
                 setSelectedPaymentIds({});
               }}
               className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-normal focus:outline-2 focus:outline-blue-600" />
+          </label>
+          <label className="mt-3 block max-w-xs text-sm font-semibold text-slate-700">
+            Payment status
+            <select
+              value={paymentStatusFilter}
+              onChange={(event) => {
+                const status = event.target.value as typeof paymentStatusFilter;
+                setPaymentStatusFilter(status);
+                setCurrentPage(1);
+                setSelectedPaymentIds({});
+              }}
+              className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-normal"
+            >
+              <option value="all">All payments</option>
+              <option value="processed">Paid or successful</option>
+              <option value="unprocessed">Other statuses</option>
+            </select>
           </label>
         </div>
         <div data-table-scroll className="max-h-[70vh] overflow-auto">
@@ -1298,7 +1332,7 @@ export default function PaymentQueueDashboard() {
               {visiblePayments.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-6 py-16 text-center text-sm font-semibold text-slate-400">
-                    {searchTerm ? 'No payments match your search in the loaded date range.' : 'No payment records found for the chosen date range.'}
+                    {(searchTerm || paymentStatusFilter !== 'all') ? 'No payments match the current filters.' : 'No payment records found for the chosen date range.'}
                   </td>
                 </tr>
               ) : (
