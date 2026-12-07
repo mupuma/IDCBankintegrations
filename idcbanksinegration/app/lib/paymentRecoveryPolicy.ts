@@ -15,11 +15,16 @@ export function recoveryActions(bank: string, status: string, evidence: Recovery
   return actions;
 }
 
-export function correctedPayment(original: Record<string, any>, corrections: unknown) {
+export function correctedPayment(original: Record<string, any>, corrections: unknown, bank?: string) {
   if (!corrections || typeof corrections !== 'object' || Array.isArray(corrections)) throw new Error('Corrections must be an object');
   const allowed = PAYMENT_DETAIL_FIELDS;
   const output = { ...original };
   for (const [key, value] of Object.entries(corrections)) {
+    if (key === 'transactionType' && bank === 'ZICB') {
+      if (!ZICB_RECOVERY_TRANSACTION_TYPES.some(type => type === value)) throw new Error('Select a supported ZICB transaction type');
+      output.transactionType = value;
+      continue;
+    }
     if (!allowed.includes(key)) throw new Error(`Cannot change ${key} when retrying a payment`);
     if (key === 'physicalAddress') {
       if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Physical address must be an object');
@@ -40,9 +45,11 @@ export function correctedPayment(original: Record<string, any>, corrections: unk
   return output;
 }
 
+export const ZICB_RECOVERY_TRANSACTION_TYPES = ['DDACCT', 'RTGS', 'INT'] as const;
+
 export const PAYMENT_DETAIL_FIELDS = ['accountName', 'accountNumber', 'bankName', 'branchCode', 'swiftCode', 'sortCode', 'tpin', 'purposeCode', 'sectorCode', 'physicalAddress', 'email', 'phoneNumber', 'countryOfOrigin'];
 export function paymentDetailChanges(before: Record<string, any>, after: Record<string, any>) {
-  return PAYMENT_DETAIL_FIELDS.flatMap(field => {
+  return [...PAYMENT_DETAIL_FIELDS, 'transactionType'].flatMap(field => {
     const oldValue = (field === 'tpin' ? before.tpin ?? before.tpIn : before[field]) ?? null;
     const newValue = (field === 'tpin' ? after.tpin ?? after.tpIn : after[field]) ?? null;
     return JSON.stringify(oldValue) === JSON.stringify(newValue) ? [] : [{ field, before: oldValue, after: newValue }];
