@@ -68,19 +68,8 @@ interface ValidationResult {
   errors: string[];
 }
 
-interface ProcessedTransactionRecord {
-  transactionId: string;
-  bankCode: string;
-  description: string;
-  noEntries: number;
-  creditAmount: number;
-  debitAmount: number;
-  statusCode: number;
-  statusMessage?: string;
-  processedDate: string;
-  createdAt: string;
-  updatedAt: string;
-}
+const BANK_ACTIVITY_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lusaka', year: 'numeric', month: '2-digit', day: '2-digit' });
+const BANK_ACTIVITY_TIME = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Lusaka', dateStyle: 'medium', timeStyle: 'short' });
 
 type BankValidationRule = {
   required: Array<keyof PaymentsResponse>;
@@ -499,14 +488,13 @@ export default function PaymentQueueDashboard() {
   const [selectedSources, setSelectedSources] = useState<Record<string, string>>({});
   const [selectedBankTab, setSelectedBankTab] = useState<BankCode | 'ALL'>('ALL');
   const [queueLoading, setQueueLoading] = useState(false);
+  const [queueError, setQueueError] = useState<string | null>(null);
   const [validationResults, setValidationResults] = useState<Record<string, ValidationResult>>({});
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [submissionErrors, setSubmissionErrors] = useState<Record<string, string>>({});
   const [submittingPayments, setSubmittingPayments] = useState<Record<string, boolean>>({});
   const [previewPaymentId, setPreviewPaymentId] = useState<string | null>(null);
-  const [processedTransactions, setProcessedTransactions] = useState<ProcessedTransactionRecord[]>([]);
-  const [processedLoading, setProcessedLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [paymentSearch, setPaymentSearch] = useState('');
@@ -550,9 +538,14 @@ export default function PaymentQueueDashboard() {
     const posted = postedPayments[payment.paymentId];
     return !posted || !preventsPosting(posted.status, posted.bankCode);
   });
-  const filteredQueueItems = selectedBankTab === 'ALL'
-    ? bankQueueItems
-    : bankQueueItems.filter((item) => item.bankCode === selectedBankTab);
+  const today = BANK_ACTIVITY_DAY.format(new Date());
+  const todayBankActivity = bankQueueItems.flatMap((item) => {
+    const activityTime = [item.createdAt, item.processedAt].reduce((latest, value) => {
+      const time = value ? Date.parse(value) : NaN;
+      return Number.isFinite(time) && BANK_ACTIVITY_DAY.format(time) === today ? Math.max(latest, time) : latest;
+    }, -Infinity);
+    return Number.isFinite(activityTime) ? [{ item, activityTime }] : [];
+  }).sort((a, b) => b.activityTime - a.activityTime);
   const selectedPayments = useMemo(
     () => visiblePayments.filter((payment) => selectedPaymentIds[payment.paymentId]),
     [visiblePayments, selectedPaymentIds],
@@ -601,6 +594,7 @@ export default function PaymentQueueDashboard() {
       const items: BankQueueItem[] = Array.isArray(data.items)
         ? (data.items as BankQueueItem[])
         : [];
+      setQueueError(null);
       syncPostedStatusesFromQueueItems(items);
       setBankQueueItems(
         selectedBankTab === 'ALL'
@@ -610,6 +604,7 @@ export default function PaymentQueueDashboard() {
       return items;
     } catch (error: any) {
       console.error('Failed to load queue items', error);
+      setQueueError('Unable to refresh bank activity.');
       return [];
     } finally {
       setQueueLoading(false);
@@ -617,22 +612,6 @@ export default function PaymentQueueDashboard() {
   }, [selectedBankTab]);
 
   const { refresh: refreshQueueItems } = useAdaptiveQueuePolling(loadQueueItems, [selectedBankTab]);
-
-  const fetchProcessedTransactions = async () => {
-    setProcessedLoading(true);
-    try {
-      const response = await fetch('/api/v1/processed_transactions');
-      const data = await response.json();
-      if (!response.ok || !data?.success) {
-        throw new Error(data?.error || 'Failed to load processed transactions');
-      }
-      setProcessedTransactions(Array.isArray(data.items) ? data.items : []);
-    } catch (error: any) {
-      console.error('Failed to load processed transactions', error);
-    } finally {
-      setProcessedLoading(false);
-    }
-  };
 
   const fetchPayments = async () => {
     setLoading(true);
@@ -1125,7 +1104,6 @@ export default function PaymentQueueDashboard() {
 
   useEffect(() => {
     fetchPayments();
-    fetchProcessedTransactions();
     fetchSourceBanks();
   }, []);
 
@@ -1143,7 +1121,7 @@ export default function PaymentQueueDashboard() {
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="space-y-2 text-sm text-slate-600">
-              Start date
+              Sage business date from
               <input
                 type="date"
                 value={startDate}
@@ -1152,7 +1130,7 @@ export default function PaymentQueueDashboard() {
               />
             </label>
             <label className="space-y-2 text-sm text-slate-600">
-              End date
+              Sage business date through
               <input
                 type="date"
                 value={endDate}
@@ -1274,6 +1252,54 @@ export default function PaymentQueueDashboard() {
           </div>
         ) : null}
       </div>
+
+      <section className="mt-8 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm" aria-labelledby="today-bank-activity">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
+          <div>
+            <h2 id="today-bank-activity" className="text-lg font-semibold text-slate-900">Today's bank activity</h2>
+            <p className="text-sm text-slate-600">{todayBankActivity.length} payments queued or processed today in Lusaka time</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void refreshQueueItems()}
+            disabled={queueLoading}
+            className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50"
+          >
+            {queueLoading ? 'Refreshing…' : 'Refresh bank activity'}
+          </button>
+        </div>
+        {queueError && <p role="status" className="px-6 py-3 text-sm text-red-700">{queueError}</p>}
+        {todayBankActivity.length > 0 ? (
+          <div className="max-h-96 overflow-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="sticky top-0 bg-slate-50 text-slate-600">
+                <tr>
+                  <th scope="col" className="px-6 py-3">Reference</th>
+                  <th scope="col" className="px-6 py-3">Bank</th>
+                  <th scope="col" className="px-6 py-3">Amount</th>
+                  <th scope="col" className="px-6 py-3">Status</th>
+                  <th scope="col" className="px-6 py-3">Queued</th>
+                  <th scope="col" className="px-6 py-3">Processed</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {todayBankActivity.map(({ item }) => (
+                  <tr key={item.id}>
+                    <td className="px-6 py-3 font-mono">{item.payment.transactionId || item.payment.transactionReference || item.paymentId}</td>
+                    <td className="px-6 py-3">{item.bankCode}</td>
+                    <td className="whitespace-nowrap px-6 py-3">{formatAmount(item.payment.amount, item.payment.currency || item.payment.currencyCode)}</td>
+                    <td className="px-6 py-3 capitalize">{item.status.replaceAll('_', ' ')}</td>
+                    <td className="whitespace-nowrap px-6 py-3">{BANK_ACTIVITY_TIME.format(new Date(item.createdAt))}</td>
+                    <td className="whitespace-nowrap px-6 py-3">{item.processedAt ? BANK_ACTIVITY_TIME.format(new Date(item.processedAt)) : 'Not recorded'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : !queueError && (
+          <p className="px-6 py-5 text-sm text-slate-600">{queueLoading ? 'Loading bank activity…' : 'No bank activity recorded today.'}</p>
+        )}
+      </section>
 
       <div data-table-card className="mt-8 scroll-mt-20 bg-white rounded-xl shadow-sm border border-slate-200/80 overflow-hidden lg:scroll-mt-4">
         <div className="border-b border-slate-200 px-4 py-4 sm:px-6">
@@ -1570,56 +1596,6 @@ export default function PaymentQueueDashboard() {
           onPageSizeChange={(size) => { setPageSize(size); setCurrentPage(1); }}
         />
       </div>
-
-      {/* <div className="mt-8 bg-white rounded-xl shadow-sm border border-slate-200/80 overflow-hidden">
-        <div className="flex flex-col gap-4 px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="text-xs uppercase tracking-[0.24em] text-slate-500">Processed Transactions</p>
-            <h2 className="mt-2 text-lg font-semibold text-slate-900">Receipt Processing History</h2>
-          </div>
-          <button
-            type="button"
-            onClick={fetchProcessedTransactions}
-            disabled={processedLoading}
-            className="inline-flex items-center justify-center rounded-2xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-50"
-          >
-            {processedLoading ? 'Refreshing...' : 'Refresh History'}
-          </button>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-slate-50 border-b border-slate-200/60">
-                <th className="px-6 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Transaction</th>
-                <th className="px-6 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Bank</th>
-                <th className="px-6 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Status</th>
-                <th className="px-6 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Amounts</th>
-                <th className="px-6 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Processed</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {processedTransactions.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="px-6 py-16 text-center text-sm font-semibold text-slate-400">
-                    {processedLoading ? 'Loading processed transactions...' : 'No processed transactions found.'}
-                  </td>
-                </tr>
-              ) : (
-                processedTransactions.slice(0, 25).map((transaction) => (
-                  <tr key={transaction.transactionId} className="hover:bg-slate-50/50 transition-colors">
-                    <td className="px-6 py-4 text-sm font-semibold text-slate-800">{transaction.transactionId}</td>
-                    <td className="px-6 py-4 text-sm text-slate-600">{transaction.bankCode}</td>
-                    <td className="px-6 py-4 text-sm text-slate-600">{transaction.statusCode === 200 ? 'Success' : 'Failed'}</td>
-                    <td className="px-6 py-4 text-sm text-slate-600">{transaction.creditAmount.toFixed(2)} / {transaction.debitAmount.toFixed(2)}</td>
-                    <td className="px-6 py-4 text-sm text-slate-600">{new Date(transaction.processedDate).toLocaleString()}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-        <div className="px-6 py-4 text-xs text-slate-500">Showing latest {Math.min(processedTransactions.length, 25)} processed receipts.</div>
-      </div> */}
 
       {previewPayment ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
