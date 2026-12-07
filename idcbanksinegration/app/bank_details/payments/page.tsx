@@ -68,8 +68,6 @@ interface ValidationResult {
   errors: string[];
 }
 
-const BANK_ACTIVITY_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lusaka', year: 'numeric', month: '2-digit', day: '2-digit' });
-const BANK_ACTIVITY_TIME = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Lusaka', dateStyle: 'medium', timeStyle: 'short' });
 
 type BankValidationRule = {
   required: Array<keyof PaymentsResponse>;
@@ -487,8 +485,6 @@ export default function PaymentQueueDashboard() {
   const [sourceBanks, setSourceBanks] = useState<Array<any>>([]);
   const [selectedSources, setSelectedSources] = useState<Record<string, string>>({});
   const [selectedBankTab, setSelectedBankTab] = useState<BankCode | 'ALL'>('ALL');
-  const [queueLoading, setQueueLoading] = useState(false);
-  const [queueError, setQueueError] = useState<string | null>(null);
   const [validationResults, setValidationResults] = useState<Record<string, ValidationResult>>({});
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -498,7 +494,6 @@ export default function PaymentQueueDashboard() {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [paymentSearch, setPaymentSearch] = useState('');
-  const [paymentStatusFilter, setPaymentStatusFilter] = useState<'all' | 'processed' | 'unprocessed'>('all');
   const searchTerm = paymentSearch.trim().toLowerCase();
 
   const previewPayment = useMemo(
@@ -511,9 +506,7 @@ export default function PaymentQueueDashboard() {
     const amount = /^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(normalizedAmount) ? Number(normalizedAmount) : null;
     return payments.filter(payment => {
       const posted = postedPayments[payment.paymentId];
-      const isProcessed = posted?.status === 'success' || posted?.status === 'paid';
-      if (paymentStatusFilter === 'processed' && !isProcessed) return false;
-      if (paymentStatusFilter === 'unprocessed' && isProcessed) return false;
+      if (posted?.status === 'success' || posted?.status === 'paid') return false;
       if (!searchTerm) return true;
 
       return Number(payment.amount) === amount || [
@@ -530,7 +523,7 @@ export default function PaymentQueueDashboard() {
         formatAmount(payment.amount, payment.currency),
       ].some(value => String(value ?? '').toLowerCase().includes(searchTerm));
     });
-  }, [payments, postedPayments, paymentStatusFilter, searchTerm]);
+  }, [payments, postedPayments, searchTerm]);
   const totalPages = Math.max(1, Math.ceil(visiblePayments.length / pageSize));
   const effectivePage = Math.min(currentPage, totalPages);
   const pagedPayments = visiblePayments.slice((effectivePage - 1) * pageSize, effectivePage * pageSize);
@@ -538,14 +531,6 @@ export default function PaymentQueueDashboard() {
     const posted = postedPayments[payment.paymentId];
     return !posted || !preventsPosting(posted.status, posted.bankCode);
   });
-  const today = BANK_ACTIVITY_DAY.format(new Date());
-  const todayBankActivity = bankQueueItems.flatMap((item) => {
-    const activityTime = [item.createdAt, item.processedAt].reduce((latest, value) => {
-      const time = value ? Date.parse(value) : NaN;
-      return Number.isFinite(time) && BANK_ACTIVITY_DAY.format(time) === today ? Math.max(latest, time) : latest;
-    }, -Infinity);
-    return Number.isFinite(activityTime) ? [{ item, activityTime }] : [];
-  }).sort((a, b) => b.activityTime - a.activityTime);
   const selectedPayments = useMemo(
     () => visiblePayments.filter((payment) => selectedPaymentIds[payment.paymentId]),
     [visiblePayments, selectedPaymentIds],
@@ -583,7 +568,6 @@ export default function PaymentQueueDashboard() {
   };
 
   const loadQueueItems = useCallback(async (): Promise<BankQueueItem[]> => {
-    setQueueLoading(true);
     try {
       const response = await fetch('/api/v1/posted_payments');
       const data = await response.json();
@@ -594,7 +578,6 @@ export default function PaymentQueueDashboard() {
       const items: BankQueueItem[] = Array.isArray(data.items)
         ? (data.items as BankQueueItem[])
         : [];
-      setQueueError(null);
       syncPostedStatusesFromQueueItems(items);
       setBankQueueItems(
         selectedBankTab === 'ALL'
@@ -604,10 +587,7 @@ export default function PaymentQueueDashboard() {
       return items;
     } catch (error: any) {
       console.error('Failed to load queue items', error);
-      setQueueError('Unable to refresh bank activity.');
       return [];
-    } finally {
-      setQueueLoading(false);
     }
   }, [selectedBankTab]);
 
@@ -646,6 +626,7 @@ export default function PaymentQueueDashboard() {
         transactionDate: payment.transactionDate ? new Date(payment.transactionDate).toISOString() : '',
       })) as EnrichedPayment[];
 
+      await refreshQueueItems();
       setPayments(rows);
       setCurrentPage(1);
       setSelectedQueues({});
@@ -653,7 +634,6 @@ export default function PaymentQueueDashboard() {
       setTransactionOverrides({});
       setSelectedPaymentIds({});
       setValidationResults({});
-      await refreshQueueItems();
       setMessage(`Loaded ${rows.length} payment records.`);
     } catch (error: any) {
       console.error(error);
@@ -1253,54 +1233,6 @@ export default function PaymentQueueDashboard() {
         ) : null}
       </div>
 
-      <section className="mt-8 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm" aria-labelledby="today-bank-activity">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
-          <div>
-            <h2 id="today-bank-activity" className="text-lg font-semibold text-slate-900">Today's bank activity</h2>
-            <p className="text-sm text-slate-600">{todayBankActivity.length} payments queued or processed today in Lusaka time</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => void refreshQueueItems()}
-            disabled={queueLoading}
-            className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50"
-          >
-            {queueLoading ? 'Refreshing…' : 'Refresh bank activity'}
-          </button>
-        </div>
-        {queueError && <p role="status" className="px-6 py-3 text-sm text-red-700">{queueError}</p>}
-        {todayBankActivity.length > 0 ? (
-          <div className="max-h-96 overflow-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="sticky top-0 bg-slate-50 text-slate-600">
-                <tr>
-                  <th scope="col" className="px-6 py-3">Reference</th>
-                  <th scope="col" className="px-6 py-3">Bank</th>
-                  <th scope="col" className="px-6 py-3">Amount</th>
-                  <th scope="col" className="px-6 py-3">Status</th>
-                  <th scope="col" className="px-6 py-3">Queued</th>
-                  <th scope="col" className="px-6 py-3">Processed</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {todayBankActivity.map(({ item }) => (
-                  <tr key={item.id}>
-                    <td className="px-6 py-3 font-mono">{item.payment.transactionId || item.payment.transactionReference || item.paymentId}</td>
-                    <td className="px-6 py-3">{item.bankCode}</td>
-                    <td className="whitespace-nowrap px-6 py-3">{formatAmount(item.payment.amount, item.payment.currency || item.payment.currencyCode)}</td>
-                    <td className="px-6 py-3 capitalize">{item.status.replaceAll('_', ' ')}</td>
-                    <td className="whitespace-nowrap px-6 py-3">{BANK_ACTIVITY_TIME.format(new Date(item.createdAt))}</td>
-                    <td className="whitespace-nowrap px-6 py-3">{item.processedAt ? BANK_ACTIVITY_TIME.format(new Date(item.processedAt)) : 'Not recorded'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : !queueError && (
-          <p className="px-6 py-5 text-sm text-slate-600">{queueLoading ? 'Loading bank activity…' : 'No bank activity recorded today.'}</p>
-        )}
-      </section>
-
       <div data-table-card className="mt-8 scroll-mt-20 bg-white rounded-xl shadow-sm border border-slate-200/80 overflow-hidden lg:scroll-mt-4">
         <div className="border-b border-slate-200 px-4 py-4 sm:px-6">
           <label className="block max-w-xl text-sm font-semibold text-slate-700">
@@ -1312,23 +1244,6 @@ export default function PaymentQueueDashboard() {
                 setSelectedPaymentIds({});
               }}
               className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-normal focus:outline-2 focus:outline-blue-600" />
-          </label>
-          <label className="mt-3 block max-w-xs text-sm font-semibold text-slate-700">
-            Payment status
-            <select
-              value={paymentStatusFilter}
-              onChange={(event) => {
-                const status = event.target.value as typeof paymentStatusFilter;
-                setPaymentStatusFilter(status);
-                setCurrentPage(1);
-                setSelectedPaymentIds({});
-              }}
-              className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-normal"
-            >
-              <option value="all">All payments</option>
-              <option value="processed">Paid or successful</option>
-              <option value="unprocessed">Other statuses</option>
-            </select>
           </label>
         </div>
         <div data-table-scroll className="max-h-[70vh] overflow-auto">
@@ -1358,7 +1273,7 @@ export default function PaymentQueueDashboard() {
               {visiblePayments.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-6 py-16 text-center text-sm font-semibold text-slate-400">
-                    {(searchTerm || paymentStatusFilter !== 'all') ? 'No payments match the current filters.' : 'No payment records found for the chosen date range.'}
+                    {searchTerm ? 'No payments match your search.' : 'No unpaid payments found for the chosen date range.'}
                   </td>
                 </tr>
               ) : (
