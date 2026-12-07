@@ -49,7 +49,7 @@ export async function getRecoveryDetails(queueId: string) {
   const original = h2h ? documentOf(h2h).payment : parse(row.paymentPayload);
   const correction = await latestCorrection(queueId);
   const draft = correction ? parse(correction.result) : null;
-  const payment = draft ? correctedPayment(original, draft.corrections) : original;
+  const payment = draft ? correctedPayment(original, draft.corrections, row.bankCode) : original;
   const history = await PaymentRecoveryAction.findAll({ where: { queueId }, order: [['created_at', 'DESC']], limit: 20 });
   return {
     queueId, bankCode: row.bankCode, status: row.status, payment,
@@ -107,9 +107,9 @@ export async function requestPaymentRecovery(input: {
       if (h2h?.leaseUntil && new Date(h2h.leaseUntil).getTime() > Date.now()) throw new RecoveryError('The bank instruction is still leased by an agent');
       const draft = await latestCorrection(row.queueId, transaction);
       if ((input.correctionRevision ?? null) !== (draft?.actionId ?? null)) throw new RecoveryError('Payment details changed. Reload the latest corrections before saving or submitting.');
-      const current = draft ? correctedPayment(original, parse(draft.result).corrections) : original;
+      const current = draft ? correctedPayment(original, parse(draft.result).corrections, row.bankCode) : original;
       if (input.action === 'edit_details') {
-        const revised = correctedPayment(current, input.corrections ?? {});
+        const revised = correctedPayment(current, input.corrections ?? {}, row.bankCode);
         const changes = paymentDetailChanges(current, revised);
         if (!changes.length) throw new RecoveryError('No payment details have changed', 400);
         result = { corrections: Object.fromEntries(paymentDetailChanges(original, revised).map(change => [change.field, change.after])),

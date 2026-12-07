@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { BankQueueItem } from '@/app/lib/bankQueue';
-import type { RecoveryAction } from '@/app/lib/paymentRecoveryPolicy';
+import { ZICB_RECOVERY_TRANSACTION_TYPES, type RecoveryAction } from '@/app/lib/paymentRecoveryPolicy';
 
 const LABELS: Record<RecoveryAction, string> = {
   edit_details: 'Edit failed payment details',
@@ -18,8 +18,9 @@ const HELP: Record<RecoveryAction, string> = {
   check_status: 'Check the original bank reference. This does not send another payment.',
   retry_reporting: 'Send the outcome already saved by the agent to the portal. This does not contact the bank payment endpoint.',
   retry_accounting: 'Retry Sage accounting for an already paid payment. The bank payment is not repeated.',
-  new_attempt: 'Submit the saved Bank Details Maker corrections as a new bank instruction after confirmed rejection or a validation failure before submission. The original instruction and audit history are preserved. Amount, currency, payment type and source account stay fixed.',
+  new_attempt: 'Submit the saved Bank Details Maker corrections as a new bank instruction after confirmed rejection or a validation failure before submission. The original instruction and audit history are preserved. The amount, currency and source account are copied from the original instruction.',
 };
+const ZICB_TYPE_LABELS = { DDACCT: 'DDACC', RTGS: 'RTGS', INT: 'Internal FT' };
 const DETAIL_FIELDS = [['accountName', 'Beneficiary name'], ['accountNumber', 'Beneficiary account'], ['bankName', 'Bank name'], ['branchCode', 'Branch code'], ['swiftCode', 'BIC / SWIFT code'], ['sortCode', 'Sort code'], ['tpin', 'TPIN'], ['purposeCode', 'Purpose code'], ['sectorCode', 'Sector code'], ['email', 'Email'], ['phoneNumber', 'Phone number'], ['countryOfOrigin', 'Country of origin'], ['plotNo', 'Plot number'], ['streetName', 'Street'], ['town', 'Town']] as const;
 type FieldChange = { field: string; before: unknown; after: unknown };
 
@@ -73,6 +74,10 @@ export default function PaymentRecoveryDialog({ item, canEdit, canRecover, canRe
           initialCorrections.current = Object.fromEntries(DETAIL_FIELDS.map(([field]) => [field,
             String(['plotNo', 'streetName', 'town'].includes(field) ? data.payment.physicalAddress?.[field] ?? ''
               : data.payment[field] ?? (field === 'tpin' ? data.payment.tpIn : '') ?? '')]));
+          if (item.bankCode === 'ZICB') {
+            const type = String(data.payment.transactionType ?? '');
+            initialCorrections.current.transactionType = type === 'DDACC' ? 'DDACCT' : type === 'INTERNAL' ? 'INT' : type;
+          }
           setCorrections({ ...initialCorrections.current });
         }
       } catch (value) { if (!controller.signal.aborted) setError(value instanceof Error ? value.message : 'Unable to load recovery controls'); }
@@ -80,7 +85,7 @@ export default function PaymentRecoveryDialog({ item, canEdit, canRecover, canRe
     void load();
     const timer = setInterval(() => void load(), 5000);
     return () => { controller.abort(); clearInterval(timer); };
-  }, [item.id, refresh]);
+  }, [item.id, item.bankCode, refresh]);
 
   const available = (details?.actions || []).filter(value => value === 'edit_details' ? canEdit : ['new_attempt', 'repost_not_sent'].includes(value) ? canRetry : canRecover);
   const selected = available.includes(action) ? action : available[0];
@@ -95,6 +100,9 @@ export default function PaymentRecoveryDialog({ item, canEdit, canRecover, canRe
       const fields = corrections || {};
       const changedFields: Record<string, unknown> = Object.fromEntries(DETAIL_FIELDS.filter(([field]) => !['plotNo', 'streetName', 'town'].includes(field)
         && fields[field] !== initialCorrections.current[field]).map(([field]) => [field, fields[field] || '']));
+      if (item.bankCode === 'ZICB' && fields.transactionType !== initialCorrections.current.transactionType) {
+        changedFields.transactionType = fields.transactionType;
+      }
       const changedAddress = Object.fromEntries(['plotNo', 'streetName', 'town'].filter(field => fields[field] !== initialCorrections.current[field]).map(field => [field, fields[field] || '']));
       if (Object.keys(changedAddress).length) changedFields.physicalAddress = changedAddress;
       const response = await fetch('/api/v1/payment_recovery', {
@@ -143,6 +151,13 @@ export default function PaymentRecoveryDialog({ item, canEdit, canRecover, canRe
                 {selected === 'edit_details' && corrections ? (
                   <div className="grid gap-3 rounded-xl border p-4 sm:grid-cols-2">
                     <p className="text-sm font-semibold sm:col-span-2">{details.payment.amount} {details.payment.currency || details.payment.currencyCode} · {details.payment.transactionType} · Source {item.sourceBank}</p>
+                    {item.bankCode === 'ZICB' && (
+                      <label className="text-sm">Transaction type
+                        <select value={corrections.transactionType} disabled={busy || Boolean(message) || staleDetails} onChange={event => setCorrections(prev => ({ ...prev, transactionType: event.target.value }))} className="mt-1 block w-full rounded-lg border p-2">
+                          {ZICB_RECOVERY_TRANSACTION_TYPES.map(type => <option key={type} value={type}>{ZICB_TYPE_LABELS[type]}</option>)}
+                        </select>
+                      </label>
+                    )}
                     {DETAIL_FIELDS.map(([field, label]) => <label key={field} className="text-sm">{label}
                       <input value={corrections[field] || ''} disabled={busy || Boolean(message) || staleDetails} onChange={event => setCorrections(prev => ({ ...prev, [field]: event.target.value }))} maxLength={255} className="mt-1 block w-full rounded-lg border p-2" />
                     </label>)}
