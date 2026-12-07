@@ -13,6 +13,7 @@ export type LedgerDocument = {
   dispatchWeekdays?: number;
   outcomeRecordedAt?: string; outcomeRecordedStatus?: string;
   bankReport?: Outcome; bankCallback?: unknown;
+  callbackCheck?: 'pending' | 'claimed';
   payment: any; batch: Batch; profileId: string; sourceBank: string; amountScale: number;
   accounting: 'not_required' | 'pending' | 'processing' | 'retry' | 'posted' | 'needs_review';
   accountingId: string; cashbookAccount?: string; accountingAttempts: number;
@@ -215,7 +216,12 @@ export async function claimH2hWork() {
       return null;
     }
     let action: 'submit' | 'reconcile' | 'accounting';
-    if (row.state === 'queued') {
+    const callbackCheck = doc.callbackCheck === 'pending';
+    if (callbackCheck) {
+      doc.callbackCheck = 'claimed';
+      doc.recoveryCheck = false;
+      action = 'reconcile';
+    } else if (row.state === 'queued') {
       if (doc.dispatchWeekdays && !(doc.dispatchWeekdays & currentDayMask(now))) {
         row.nextRun = nextDispatchAt(now, doc.dispatchWeekdays);
         await row.save({ transaction });
@@ -249,7 +255,7 @@ export async function claimH2hWork() {
     doc.lastAction = action;
     row.leaseToken = randomUUID(); row.leaseUntil = new Date(Date.now() + 300000);
     row.nextRun = row.leaseUntil;
-    await event(row, `${action}_claimed`, { lease: row.leaseToken }, transaction);
+    await event(row, callbackCheck ? 'callback_check_claimed' : `${action}_claimed`, { lease: row.leaseToken }, transaction);
     await persist(row, doc, transaction);
     return { queueId: row.queueId, leaseToken: row.leaseToken, channel: row.channel as Channel,
       action, batch: doc.batch, profileId: doc.profileId, amountScale: doc.amountScale };
@@ -273,7 +279,7 @@ export async function reportH2hWork(queueId: string, leaseToken: string, outcome
     if (doc.lastAction === 'submit' && ['paid', 'failed'].includes(outcome.state)) throw new LedgerError('Submission cannot establish settlement');
     if (outcome.state === 'paid' && !outcome.bankRef?.trim()) throw new LedgerError('Paid outcome requires a bank reference');
     if (outcome.notSent && (doc.lastAction !== 'submit' || outcome.state !== 'rejected')) throw new LedgerError('Not-sent evidence is valid only for a rejected submission');
-    if (doc.lastAction === 'submit') {
+    if (doc.lastAction === 'submit' && !doc.bankCallback) {
       doc.notSent = Boolean(outcome.notSent);
       doc.notSentReason = outcome.notSent ? outcome.notSentReason : undefined;
       doc.confirmedRejected = outcome.state === 'rejected' && !outcome.notSent;
@@ -287,9 +293,12 @@ export async function reportH2hWork(queueId: string, leaseToken: string, outcome
     if (outcome.rawStatus) doc.rawStatus = outcome.rawStatus;
     doc.error = row.state === 'needs_review' ? outcome.error || 'Conflicting or unconfirmed bank outcome' : outcome.error;
     row.leaseToken = null; row.leaseUntil = null;
-    row.nextRun = ['accepted', 'unknown'].includes(row.state) && await loadStatusChecks(row, transaction) < MAX_STATUS_CHECKS
-      ? new Date(Date.now() + reconcileDelay())
-      : null;
+    row.nextRun = null;
+    if (doc.callbackCheck === 'pending') {
+      row.nextRun = receivedAt;
+    } else if (['accepted', 'unknown'].includes(row.state) && await loadStatusChecks(row, transaction) < MAX_STATUS_CHECKS) {
+      row.nextRun = new Date(Date.now() + reconcileDelay());
+    }
     await event(row, 'bank_report', outcome, transaction, reportId);
     await persist(row, doc, transaction, receivedAt);
   });
@@ -333,9 +342,10 @@ export async function receiveH2hCallback(channel: Channel, body: any) {
     if (body.status_code === 400 && row.state === 'failed') doc.confirmedRejected = true;
     if (body.bankRef) doc.bankRef = body.bankRef;
     doc.error = row.state === 'needs_review' ? 'Conflicting bank notifications; manual review required' : body.status_code === 400 ? String(body.message || 'Bank reported payment failure') : undefined;
-    // Preserve an in-flight submit/reconcile lease: its late report is harmless
-    // and must not cancel or cause a second accounting action.
-    row.nextRun = null;
+    // The agent checks the original instruction once after a callback, even
+    // when all periodic checks have been used. Keep any in-flight lease intact.
+    doc.callbackCheck ??= 'pending';
+    if (doc.callbackCheck === 'pending') row.nextRun = receivedAt;
     await event(row, 'callback', body, transaction, id);
     await persist(row, doc, transaction, receivedAt);
   });
