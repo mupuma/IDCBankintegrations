@@ -129,7 +129,7 @@ test('three status checks exhaust the budget, including historical checks and an
     /three bank-status checks have been used/);
 });
 
-test('the third inconclusive response clears the next poll and a later callback can settle the payment', async () => {
+test('a callback queues one final check after the three periodic checks are exhausted', async () => {
   const f = fixture();
   const { queueId, prcn_number } = await f.ledger.enqueueH2h(f.payment, 'SOURCE');
   const submit = await f.ledger.claimH2hWork();
@@ -143,10 +143,20 @@ test('the third inconclusive response clears the next poll and a later callback 
   assert.equal(row.nextRun, null);
   row.updatedAt = new Date(0);
   assert.equal(await f.ledger.claimH2hWork(), null);
-  await f.ledger.receiveH2hCallback('RTGS', {
+  const callback = {
     prcn_number, status_code: 200, bankRef: 'BANK-CALLBACK', ext_batch_ref_no: row.reference,
-  });
+  };
+  await f.ledger.receiveH2hCallback('RTGS', callback);
   assert.equal(f.queue.get(queueId).status, 'paid');
+  const final = await f.ledger.claimH2hWork();
+  assert.equal(final.action, 'reconcile');
+  assert.deepEqual(final.batch, submit.batch);
+  assert.equal(row.statusChecks, 3);
+  await assert.rejects(f.ledger.receiveH2hCallback('RTGS', callback), { code: 'duplicate_reference' });
+  assert.equal(await f.ledger.claimH2hWork(), null);
+  await f.ledger.reportH2hWork(queueId, final.leaseToken, { state: 'unknown' });
+  assert.equal(f.queue.get(queueId).status, 'paid');
+  assert.equal(await f.ledger.claimH2hWork(), null);
 });
 
 test('manual accepted-payment status recovery immediately reconciles and applies the new bank outcome', async () => {
@@ -313,8 +323,13 @@ test('callback before submission report remains paid with bank responses saved l
   const f = fixture(); await f.ledger.enqueueH2h(f.payment, 'SOURCE'); const work = await f.ledger.claimH2hWork();
   const callback = { reference: work.batch.reference, prcn_number: work.batch.transactions[0].prcn_number, status_code: 200, bankRef: 'BANK1' };
   await f.ledger.receiveH2hCallback('RTGS', callback);
+  assert.equal(await f.ledger.claimH2hWork(), null);
   await f.ledger.reportH2hWork(work.queueId, work.leaseToken, { state: 'accepted' });
   assert.equal(f.payments.get(work.queueId).state, 'paid');
+  const final = await f.ledger.claimH2hWork();
+  assert.equal(final.action, 'reconcile');
+  await f.ledger.reportH2hWork(work.queueId, final.leaseToken, { state: 'failed' });
+  assert.equal(f.payments.get(work.queueId).state, 'needs_review');
   assert.equal(await f.ledger.claimH2hWork(), null);
   const response = JSON.parse(f.queue.get(work.queueId).responsePayload);
   assert.equal(response.bankRef, 'BANK1');
@@ -384,6 +399,8 @@ test('legacy paid accounting retries are drained locally without invoking a writ
   const send = await f.ledger.claimH2hWork();
   await f.ledger.reportH2hWork(send.queueId, send.leaseToken, { state: 'accepted' });
   await f.ledger.receiveH2hCallback('RTGS', { reference: send.batch.reference, prcn_number: send.batch.transactions[0].prcn_number, status_code: 200, bankRef: 'BANK1' });
+  const final = await f.ledger.claimH2hWork();
+  await f.ledger.reportH2hWork(final.queueId, final.leaseToken, { state: 'paid', bankRef: 'BANK1' });
   const row = f.payments.get(send.queueId), doc = JSON.parse(row.document);
   doc.accounting = 'retry'; doc.accountingError = 'Old Sage error';
   row.document = JSON.stringify(doc); row.nextRun = new Date(0);
@@ -405,6 +422,9 @@ test('paid items cannot retry Sage accounting or submit another bank payment', a
   for (const action of ['retry_connection', 'check_status', 'retry_accounting']) {
     await assert.rejects(f.ledger.recoverH2hInstruction(send.queueId, action, transaction));
   }
+  const final = await f.ledger.claimH2hWork();
+  assert.equal(final.action, 'reconcile');
+  await f.ledger.reportH2hWork(final.queueId, final.leaseToken, { state: 'paid', bankRef: 'BANK-PAID' });
   assert.equal(await f.ledger.claimH2hWork(), null);
   assert.equal(f.payments.get(send.queueId).state, 'paid');
 });
