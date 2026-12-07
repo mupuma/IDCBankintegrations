@@ -24,7 +24,6 @@ const BANK_TRANSACTION_TYPES: Record<BankCode, PaymentsResponse['transactionType
 };
 const BANKS_WITH_BULK_UPLOAD = new Set<BankCode>(['ZANACO']);
 const ACTIVE_POST_STATUSES = new Set(['awaiting_approval', 'approval_rejected', 'approval_returned', 'queued', 'processing', 'success', 'pulled', 'submitting', 'accepted', 'unknown', 'paid', 'rejected', 'needs_review']);
-const BANK_PROCESSED_STATUSES = new Set(['success', 'paid']);
 const preventsPosting = (status: string, bank: string) => ACTIVE_POST_STATUSES.has(status) || ['ZICB', 'IZB'].includes(bank);
 const IZB_DDACC_LIMIT = 500000;
 const IZB_RULE_HELP = [
@@ -509,7 +508,7 @@ export default function PaymentQueueDashboard() {
   const [processedTransactions, setProcessedTransactions] = useState<ProcessedTransactionRecord[]>([]);
   const [processedLoading, setProcessedLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(25);
   const [paymentSearch, setPaymentSearch] = useState('');
   const searchTerm = paymentSearch.trim().toLowerCase();
 
@@ -522,16 +521,18 @@ export default function PaymentQueueDashboard() {
     const normalizedAmount = searchTerm.replace(/[,\s]/g, '');
     const amount = /^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(normalizedAmount) ? Number(normalizedAmount) : null;
     return payments.filter(payment => {
-      const posted = postedPayments[payment.paymentId];
-      if (posted && BANK_PROCESSED_STATUSES.has(posted.status)) return false;
       if (!searchTerm) return true;
       return payment.amount === amount || [payment.vendorId, payment.vendorName, payment.accountName, payment.remarks, payment.bankName]
         .some(value => value?.toLowerCase().includes(searchTerm));
     });
-  }, [payments, postedPayments, searchTerm]);
+  }, [payments, searchTerm]);
   const totalPages = Math.max(1, Math.ceil(visiblePayments.length / pageSize));
   const effectivePage = Math.min(currentPage, totalPages);
   const pagedPayments = visiblePayments.slice((effectivePage - 1) * pageSize, effectivePage * pageSize);
+  const selectablePagePayments = pagedPayments.filter((payment) => {
+    const posted = postedPayments[payment.paymentId];
+    return !posted || !preventsPosting(posted.status, posted.bankCode);
+  });
   const filteredQueueItems = selectedBankTab === 'ALL'
     ? bankQueueItems
     : bankQueueItems.filter((item) => item.bankCode === selectedBankTab);
@@ -650,6 +651,7 @@ export default function PaymentQueueDashboard() {
       })) as EnrichedPayment[];
 
       setPayments(rows);
+      setCurrentPage(1);
       setSelectedQueues({});
       setSelectedSources({});
       setTransactionOverrides({});
@@ -713,11 +715,8 @@ export default function PaymentQueueDashboard() {
   const togglePageSelection = (checked: boolean) => {
     setSelectedPaymentIds((prev) => {
       const next = { ...prev };
-      for (const payment of pagedPayments) {
-        const posted = postedPayments[payment.paymentId];
-        if (!posted || !preventsPosting(posted.status, posted.bankCode)) {
-          next[payment.paymentId] = checked;
-        }
+      for (const payment of selectablePagePayments) {
+        next[payment.paymentId] = checked;
       }
       return next;
     });
@@ -1294,7 +1293,8 @@ export default function PaymentQueueDashboard() {
                 <th className="px-6 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
                   <input
                     type="checkbox"
-                    checked={pagedPayments.length > 0 && pagedPayments.every((payment) => selectedPaymentIds[payment.paymentId])}
+                    checked={selectablePagePayments.length > 0 && selectablePagePayments.every((payment) => selectedPaymentIds[payment.paymentId])}
+                    disabled={selectablePagePayments.length === 0}
                     onChange={(event) => togglePageSelection(event.target.checked)}
                     aria-label="Select all on this page"
                     className="h-4 w-4 rounded border-slate-300"
