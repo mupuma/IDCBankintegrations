@@ -521,11 +521,13 @@ export default function PaymentQueueDashboard() {
     const normalizedAmount = searchTerm.replace(/[,\s]/g, '');
     const amount = /^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(normalizedAmount) ? Number(normalizedAmount) : null;
     return payments.filter(payment => {
+      const posted = postedPayments[payment.paymentId];
+      if (posted?.status === 'success' || posted?.status === 'paid') return false;
       if (!searchTerm) return true;
       return payment.amount === amount || [payment.vendorId, payment.vendorName, payment.accountName, payment.remarks, payment.bankName]
         .some(value => value?.toLowerCase().includes(searchTerm));
     });
-  }, [payments, searchTerm]);
+  }, [payments, postedPayments, searchTerm]);
   const totalPages = Math.max(1, Math.ceil(visiblePayments.length / pageSize));
   const effectivePage = Math.min(currentPage, totalPages);
   const pagedPayments = visiblePayments.slice((effectivePage - 1) * pageSize, effectivePage * pageSize);
@@ -650,6 +652,7 @@ export default function PaymentQueueDashboard() {
         transactionDate: payment.transactionDate ? new Date(payment.transactionDate).toISOString() : '',
       })) as EnrichedPayment[];
 
+      await refreshQueueItems();
       setPayments(rows);
       setCurrentPage(1);
       setSelectedQueues({});
@@ -657,7 +660,6 @@ export default function PaymentQueueDashboard() {
       setTransactionOverrides({});
       setSelectedPaymentIds({});
       setValidationResults({});
-      await refreshQueueItems();
       setMessage(`Loaded ${rows.length} payment records.`);
     } catch (error: any) {
       console.error(error);
@@ -1312,7 +1314,7 @@ export default function PaymentQueueDashboard() {
               {visiblePayments.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-6 py-16 text-center text-sm font-semibold text-slate-400">
-                    {searchTerm ? 'No payments match your search in the loaded date range.' : 'No payment records found for the chosen date range.'}
+                    {searchTerm ? 'No payments match your search in the loaded date range.' : 'No unpaid payments found for the chosen date range.'}
                   </td>
                 </tr>
               ) : (
