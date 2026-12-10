@@ -22,3 +22,6 @@ review-*
 npm-debug.log*
 
 .request-activity/
+/microservices/zicb-agent-service/.env
+/microservices/zicb-agent-service/.env.backup
+
