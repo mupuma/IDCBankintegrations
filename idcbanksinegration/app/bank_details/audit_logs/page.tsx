@@ -219,7 +219,7 @@ export default function AuditLogsPage() {
                           onClick={() =>
                             setExpandedId((current) => (current === log.id ? null : log.id))
                           }
-                          className="text-xs font-semibold text-blue-600 hover:text-blue-800"
+                          className="text-xs font-semibold text-orange-600 hover:text-orange-800"
                         >
                           {expandedId === log.id ? 'Hide' : 'Details'}
                         </button>

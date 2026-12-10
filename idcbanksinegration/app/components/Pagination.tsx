@@ -41,7 +41,7 @@ export function pageTokens(current: number, last: number): PageToken[] {
   return tokens;
 }
 
-const focusRing = 'outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1';
+const focusRing = 'outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-1';
 const navButton = `inline-flex h-8 min-w-8 items-center justify-center rounded-lg border border-slate-200 bg-white px-1.5 text-slate-600 transition-colors hover:bg-slate-50 disabled:pointer-events-none disabled:opacity-40 ${focusRing}`;
 
 function Icon({ d }: { d: string }) {

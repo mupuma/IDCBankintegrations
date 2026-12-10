@@ -43,9 +43,9 @@
 }
 
 .report [data-report-action='export'] {
-  color: #1e40af;
-  background-color: #eff6ff;
-  border-color: #93c5fd;
+  color: var(--color-orange-800);
+  background-color: var(--color-orange-50);
+  border-color: var(--color-orange-300);
 }
 
 .report [data-report-action]:disabled {

@@ -832,7 +832,7 @@ export default function BankManagementPage() {
                       <div className="flex justify-end gap-1 opacity-80 group-hover:opacity-100 transition-opacity">
                         <button 
                           onClick={() => { setViewingBank(bank); setOpenViewModal(true); }} 
-                          className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-all outline-none"
+                          className="p-2 text-slate-400 hover:text-orange-600 hover:bg-orange-50 rounded-xl transition-all outline-none"
                           title="View"
                         >
                           <svg className="w-4.5 h-4.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">

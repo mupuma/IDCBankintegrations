@@ -337,7 +337,7 @@ function EmptyApprovals({ view, page, onNavigate }: {
       <p className="mt-2 max-w-sm text-sm leading-6 text-slate-600">
         {beyondFirstPage ? 'Return to the first page to see the latest results.' : state.description}
       </p>
-      <button type="button" className={button + ' mt-5 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700'}
+      <button type="button" className={button + ' mt-5 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700'}
         onClick={() => onNavigate(beyondFirstPage ? view : state.destination)}>
         {beyondFirstPage ? 'Back to first page' : state.action}
       </button>

@@ -120,15 +120,15 @@ function NavLink({
       aria-current={isActive ? 'page' : undefined}
       className={`group relative flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-semibold transition-all duration-200 ${
         isActive
-          ? 'bg-blue-50 text-blue-700'
+          ? 'bg-orange-50 text-orange-700'
           : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'
       }`}
     >
       {isActive ? (
-        <div className="absolute left-0 h-6 w-1 rounded-r-full bg-blue-600" />
+        <div className="absolute left-0 h-6 w-1 rounded-r-full bg-orange-600" />
       ) : null}
       <span
-        className={`transition-colors ${isActive ? 'text-blue-600' : 'text-slate-400 group-hover:text-slate-600'}`}
+        className={`transition-colors ${isActive ? 'text-orange-600' : 'text-slate-400 group-hover:text-slate-600'}`}
       >
         {item.icon}
       </span>
@@ -197,7 +197,7 @@ export default function BankDetailsSidebar() {
         aria-label="Open navigation menu"
         aria-expanded={menuOpen}
         aria-controls="portal-sidebar"
-        className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 text-slate-700 outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-blue-600"
+        className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 text-slate-700 outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-orange-600"
       >
         <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" /></svg>
       </button>
@@ -219,7 +219,7 @@ export default function BankDetailsSidebar() {
           type="button"
           onClick={closeMenu}
           aria-label="Close navigation menu"
-          className="absolute right-3 top-3 inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 outline-none hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-blue-600 lg:hidden"
+          className="absolute right-3 top-3 inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 outline-none hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-orange-600 lg:hidden"
         >
           <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeWidth={2} d="M6 6l12 12M18 6L6 18" /></svg>
         </button>

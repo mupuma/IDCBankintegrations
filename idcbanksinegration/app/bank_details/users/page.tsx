@@ -292,7 +292,7 @@ export default function UsersPage() {
                       <button
                         type="button"
                         onClick={() => openEdit(user)}
-                        className="rounded-lg px-3 py-1 text-xs font-semibold text-blue-600 hover:bg-blue-50"
+                        className="rounded-lg px-3 py-1 text-xs font-semibold text-orange-600 hover:bg-orange-50"
                       >
                         Edit
                       </button>

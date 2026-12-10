@@ -1238,7 +1238,7 @@ export default function PaymentQueueDashboard() {
             type="button"
             onClick={handleBulkValidate}
             disabled={!selectedPayments.length || loading || bulkSubmitting}
-            className="inline-flex items-center justify-center rounded-2xl border border-blue-300 bg-blue-50 px-5 py-3 text-sm font-semibold text-blue-800 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center justify-center rounded-2xl border border-orange-300 bg-orange-50 px-5 py-3 text-sm font-semibold text-orange-800 transition hover:bg-orange-100 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Validate selected ({selectedPayments.length})
           </button>
@@ -1257,7 +1257,7 @@ export default function PaymentQueueDashboard() {
             type="button"
             onClick={() => setSelectedPaymentIds({})}
             disabled={!selectedPayments.length}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
           >
             Clear selection
           </button>
@@ -1477,7 +1477,7 @@ export default function PaymentQueueDashboard() {
                           <button
                             type="button"
                             onClick={() => handleValidate(payment)}
-                            className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-all outline-none"
+                            className="p-2 text-slate-400 hover:text-orange-600 hover:bg-orange-50 rounded-xl transition-all outline-none"
                           >
                             Validate
                           </button>
